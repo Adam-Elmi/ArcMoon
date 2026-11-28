@@ -161,7 +161,9 @@ describe("dev server", () => {
 		for (const path of ["/package.json", "/package-lock.json", "/arcmoon.config.js", "/notes.md"]) expect((await get(path)).status).toBe(404);
 	});
 
-	const lanUrls = networkUrls(networkInterfaces(), 1);
+const lanUrls = networkUrls((() => {
+	try { return networkInterfaces(); } catch { return {}; }
+})(), 1);
 	it.skipIf(!lanUrls.length)("serves a page through a non-loopback address when bound to all interfaces", async () => {
 		await writeFile(join(root, "index.arcm"), `[p]LAN access[end]`);
 		const dev = createDevServer({ root, host: resolveHost(true), port: 0 });

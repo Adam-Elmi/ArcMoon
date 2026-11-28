@@ -3,9 +3,10 @@
 // ###################
 
 import http from "node:http";
-import fs, { readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import chokidar from "chokidar";
 import { compile } from "./compile.js";
 import { arcmFiles } from "./file.js";
 import { getResolvedConfigPath, loadConfig } from "./config.js";
@@ -71,13 +72,12 @@ export function createDevServer({ root, pagesDir = root, config = {}, port = 300
 	pagesDir = path.resolve(pagesDir);
 	const cache = new Map();
 	const clients = new Set();
-	const watchers = [];
-	const watchedDirs = new Map();
 	let generation = 0;
 	let workChain = Promise.resolve();
 	let debounceTimer = null;
 	let pending = new Set();
 	let server;
+	let watcher;
 	let closed = false;
 
 	const outputDir = path.resolve(root, config.outDir ?? "./dist");
@@ -123,43 +123,18 @@ export function createDevServer({ root, pagesDir = root, config = {}, port = 300
 		}, 75);
 	};
 
-	const watch = (dir, recursive = true) => {
-		dir = path.resolve(dir);
-		if (watchedDirs.has(dir) || ignored(dir)) return;
-		try {
-			const watcher = fs.watch(dir, { recursive }, (_event, filename) => {
-				if (closed) return;
-				if (!filename) {
-					if (recursive) queueInvalidate(dir);
-					return;
-				}
-				const changed = path.resolve(dir, filename.toString());
-				queueInvalidate(changed);
-				if (!recursive && _event === "rename") {
-					fsp.stat(changed).then((stat) => stat.isDirectory() && watchTree(changed)).catch(() => {
-						for (const [watched] of [...watchedDirs.entries()]) {
-							if (watched !== changed && inside(changed, watched)) {
-								watchedDirs.get(watched)?.close();
-								watchedDirs.delete(watched);
-							}
-						}
-					});
-				}
-			});
-			watchedDirs.set(dir, watcher);
-			watchers.push(watcher);
-			watcher.on("error", (err) => reportError(err));
-		} catch (err) {
-			reportError(new Error(`Cannot watch ${dir}: ${err.message}`));
-		}
-	};
-
-	const watchTree = async (dir) => {
-		if (closed || ignored(dir) || watchedDirs.has(path.resolve(dir))) return;
-		watch(dir, false);
-		for (const entry of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
-			if (entry.isDirectory()) await watchTree(path.join(dir, entry.name));
-		}
+	const startWatcher = async () => {
+		const paths = [root];
+		if (!inside(root, pagesDir) && !inside(pagesDir, root)) paths.push(pagesDir);
+		for (const dir of config.watch ?? []) paths.push(path.resolve(root, dir));
+		watcher = chokidar.watch(paths, {
+			ignoreInitial: true,
+			ignored: (file) => ignored(path.resolve(file)),
+			persistent: true
+		});
+		watcher.on("all", (_event, file) => queueInvalidate(path.resolve(file)));
+		watcher.on("error", (err) => reportError(err));
+		await new Promise((resolve) => watcher.once("ready", resolve).once("error", resolve));
 	};
 
 	const safePath = (pathname) => {
@@ -278,17 +253,14 @@ export function createDevServer({ root, pagesDir = root, config = {}, port = 300
 				server.once("error", reject);
 				server.listen(port, host, () => { server.off("error", reject); resolve(); });
 			});
-			const watchRoot = process.platform === "darwin" ? watchTree : (dir) => watch(dir, true);
-			await watchRoot(root);
-			if (!inside(root, pagesDir) && !inside(pagesDir, root)) await watchRoot(pagesDir);
-			for (const dir of config.watch ?? []) await watchRoot(path.resolve(root, dir));
+			await startWatcher();
 			return server.address();
 		},
 		async close() {
 			if (closed) return;
 			closed = true;
 			clearTimeout(debounceTimer);
-			for (const watcher of watchers) watcher.close();
+			await watcher?.close();
 			for (const client of clients) client.end();
 			clients.clear();
 			await workChain;
