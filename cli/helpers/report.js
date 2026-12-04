@@ -16,11 +16,20 @@ export const location = (source, position) =>
 // ###################
 // The source lines around a position, with a ^ under it
 // ###################
-const frame = (source, position) => {
+const rawFrame = (source, position) => {
 	if (!source || !position) return null;
 	try {
 		const text = readFileSync(source, "utf8");
-		const raw = codeFrameColumns(text, { start: { line: position.line + 1, column: position.character + 1 } }, { highlightCode: false, linesAbove: 1, linesBelow: 1 });
+		return codeFrameColumns(text, { start: { line: position.line + 1, column: position.character + 1 } }, { highlightCode: false, linesAbove: 1, linesBelow: 1 });
+	} catch {
+		return null;
+	}
+};
+
+const frame = (source, position) => {
+	const raw = rawFrame(source, position);
+	if (!raw) return null;
+	try {
 		return raw
 			.split("\n")
 			.map((line) => (line.startsWith(">") ? pc.red(">") + line.slice(1) : line.includes("^") ? line.replace(/\^+/, (m) => pc.red(m)) : pc.dim(line)))
@@ -39,6 +48,22 @@ const messageOf = (err) => {
 	const at = text.indexOf("  ");
 	return at !== -1 && text.startsWith(err.source) ? text.slice(at + 2) : text;
 };
+
+// ###################
+// An error as plain text parts, for the dev server's error page (no colors, nothing escaped: the page does that)
+// { kind, message, where, frame }; where and frame are null when the error has no position
+// ###################
+const KINDS = { LexerError: "SYNTAX ERROR", ParserError: "SYNTAX ERROR", ModuleError: "IMPORT ERROR", ProtectorError: "TEMPLATE NOT TRUSTED" };
+
+export function errorDetails(err) {
+	const protector = err?.name === "ProtectorError";
+	return {
+		kind: KINDS[err?.name] ?? "COMPILER ERROR",
+		message: protector ? String(err.message) : messageOf(err),
+		where: err?.source ? location(err.source, err.position) : null,
+		frame: rawFrame(err?.source, err?.position)
+	};
+}
 
 export function reportError(err) {
 	if (err?.name === "ProtectorError") return reportProtector(err.message);
