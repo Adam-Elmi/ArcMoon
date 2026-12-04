@@ -4,7 +4,8 @@
 // ###################
 
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { builtinModules } from "node:module";
 import { build } from "esbuild";
@@ -39,7 +40,7 @@ const urlFor = (spec, pkg, packages) => {
 // ###################
 // One esbuild plugin for any number of pages; pages is keyed by page index
 // ###################
-const pluginFor = (pages, { allowed, packages = {}, version, cwd, dev, files = [] }) => {
+const pluginFor = (pages, { allowed, packages = {}, version, cwd, dev, files = [], placeholder = false }) => {
 	const allowedSet = new Set(allowed);
 	const checked = (a) =>
 		a.namespace === "arcm" ||
@@ -73,6 +74,7 @@ const pluginFor = (pages, { allowed, packages = {}, version, cwd, dev, files = [
 					fileSpecs: page.fileSpecs,
 					scriptSpecs: prepared.scripts.map((s) => scriptPath(s, cwd)),
 					version,
+					placeholder,
 					label: (id) => (isAbsolute(id) ? relative(cwd, id).split(sep).join("/") : id)
 				});
 				return { contents, loader: "js", resolveDir: cwd };
@@ -145,8 +147,46 @@ const checkScripts = (pages, cwd) => {
 };
 
 // ###################
+// Bundles are reused (B45). The code around each use's data (refs, live targets, exported
+// values) depends only on the page's runtime code, so it is bundled once with a placeholder
+// for the data, and the data of each call is filled in afterwards. A saved bundle is used
+// only while every file esbuild read from disk has the same time and size.
+// ###################
+const CACHE_MAX = 64;
+const bundles = new Map();
+export const bundleStats = { builds: 0, reused: 0 };
+export const clearBundleCache = () => bundles.clear();
+
+const unchanged = (deps) =>
+	deps.every((d) => {
+		try {
+			const st = statSync(d.path);
+			return st.mtimeMs === d.mtimeMs && st.size === d.size;
+		} catch {
+			return false;
+		}
+	});
+
+const readDeps = (metafile, cwd) => {
+	const deps = [];
+	for (const input of Object.keys(metafile.inputs)) {
+		if (/^arcm[-:]/.test(input)) continue; // made up by the plugin
+		const path = resolve(cwd, input);
+		try {
+			const st = statSync(path);
+			deps.push({ path, mtimeMs: st.mtimeMs, size: st.size });
+		} catch {
+			return null; // can't be checked, so it isn't saved
+		}
+	}
+	return deps;
+};
+
+const fillData = (js, data) => js.replace(/__arcm_use_(\d+)__/g, (_, k) => `(${data[Number(k)]})`);
+
+// ###################
 // Inline: one page, one minified script string
-// dev: not minified, with a source map back to the .arcm files
+// dev: not minified, with a source map back to the .arcm files (never reused: the map holds line positions)
 // ###################
 export default async function buildRuntime(result, options = {}) {
 	const { bundle: allowed = [], packages = {}, version = "0.0.0", cwd = process.cwd(), dev = false } = options;
@@ -156,7 +196,30 @@ export default async function buildRuntime(result, options = {}) {
 	const pages = { 0: { index: 0, prepared } };
 	checkScripts(pages, cwd);
 	const files = [];
+	const reuse = !dev;
+	const label = (id) => (isAbsolute(id) ? relative(cwd, id).split(sep).join("/") : id);
+	let key = null;
+	if (reuse) {
+		const skeleton = prepared.entry({
+			client: CLIENT,
+			fileSpecs: prepared.files.map((_, i) => `arcm-file:${i}`),
+			scriptSpecs: prepared.scripts.map((sc) => scriptPath(sc, cwd)),
+			version,
+			placeholder: true,
+			label
+		});
+		const codes = prepared.files.map((f) => [f.id, prepared.sourceOf(f, { map: false, name: label(f.id) })]);
+		key = createHash("sha256").update(JSON.stringify([skeleton, codes, allowed, packages, version, cwd])).digest("hex");
+		const saved = bundles.get(key);
+		if (saved && unchanged(saved.deps)) {
+			bundles.delete(key);
+			bundles.set(key, saved); // most recently used last
+			bundleStats.reused++;
+			return { js: fillData(saved.js, prepared.useData({ version, label })).replace(/<\/script/gi, "<\\/script"), warnings: prepared.warnings };
+		}
+	}
 	try {
+		bundleStats.builds++;
 		const out = await build({
 			entryPoints: ["arcm-entry:0"],
 			bundle: true,
@@ -165,11 +228,21 @@ export default async function buildRuntime(result, options = {}) {
 			platform: "browser",
 			minify: !dev,
 			sourcemap: dev ? "inline" : false,
+			metafile: reuse,
 			logLevel: "silent",
 			absWorkingDir: cwd,
-			plugins: [pluginFor(pages, { allowed, packages, version, cwd, dev, files })]
+			plugins: [pluginFor(pages, { allowed, packages, version, cwd, dev, files, placeholder: reuse })]
 		});
-		return { js: out.outputFiles[0].text.replace(/<\/script/gi, "<\\/script"), warnings: prepared.warnings };
+		let js = out.outputFiles[0].text;
+		if (reuse) {
+			const deps = readDeps(out.metafile, cwd);
+			if (deps) {
+				bundles.set(key, { js, deps });
+				if (bundles.size > CACHE_MAX) bundles.delete(bundles.keys().next().value);
+			}
+			js = fillData(js, prepared.useData({ version, label }));
+		}
+		return { js: js.replace(/<\/script/gi, "<\\/script"), warnings: prepared.warnings };
 	} catch (err) {
 		throw toError(err, files);
 	}
