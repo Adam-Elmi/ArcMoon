@@ -54,10 +54,7 @@ const UTILS = [
   "delay",
   "onClickOutside",
   "onKey",
-  "onVisible",
-  "mediaQuery",
   "lockScroll",
-  "onResize",
   "fitCanvas",
   "canvasPointer",
   "onFrame",
@@ -1210,8 +1207,11 @@ export default function prepareRuntime(result) {
     // Event props are plain listeners: a file whose live values are all events doesn't
     // load arcmoon/reactive (B25)
     // ###################
+    // A site key is a position in one file, so only this file's uses are searched (B46)
+    const targetsOf = (l) =>
+      perUse.flatMap((u) => (u.module === f.id ? (u.live.get(l.key)?.targets ?? []) : []));
     const isEvent = (l) => {
-      const t = perUse.flatMap((u) => u.live.get(l.key)?.targets ?? [])[0];
+      const t = targetsOf(l)[0];
       return Boolean(t && !t.text && !t.each && /^on/i.test(t.attr ?? ""));
     };
     if (lives.some((l) => !isEvent(l)))
@@ -1225,7 +1225,7 @@ export default function prepareRuntime(result) {
     for (const b of bodies) add(b.code, b.marker);
     for (const l of lives) {
       const expr = l.marker.code;
-      const first = perUse.flatMap((u) => u.live.get(l.key)?.targets ?? [])[0];
+      const first = targetsOf(l)[0];
       // ###################
       // A live [for-each]: __each keeps one row per item; each row value reads the row's
       // item and index (signals), so it updates when the list changes
@@ -1563,6 +1563,14 @@ export default function prepareRuntime(result) {
   // ###################
   // label(id) names a file in runtime error messages; Node passes a project-relative path
   // ###################
+  // The data of each use (refs, live targets, exported values, styles). It changes with the
+  // page's props; the code around it does not
+  const useData = ({ version, label = (id) => id }) =>
+    runs.map(
+      (r) =>
+        `{file:${JSON.stringify(label(r.use.module))},version:${JSON.stringify(version)},refs:${JSON.stringify(r.refs)},live:${JSON.stringify(r.live)},values:${r.values}${r.use.styles ? `,styles:${JSON.stringify(r.use.styles)}` : ""}}`,
+    );
+  // placeholder: write __arcm_use_N__ where a use's data goes, so the bundle can be reused (B45)
   const entry = ({
     client,
     fileSpecs,
@@ -1570,8 +1578,10 @@ export default function prepareRuntime(result) {
     version,
     dom = null,
     label = (id) => id,
-  }) =>
-    [
+    placeholder = false,
+  }) => {
+    const data = placeholder ? null : useData({ version, label });
+    return [
       ...scriptSpecs.map((spec) => `import ${JSON.stringify(spec)};`),
       ...(runs.length
         ? [`import { run } from ${JSON.stringify(client)};`]
@@ -1579,12 +1589,12 @@ export default function prepareRuntime(result) {
       ...fileSpecs.map(
         (spec, i) => `import m${i} from ${JSON.stringify(spec)};`,
       ),
-      ...runs.map((r) => {
+      ...runs.map((r, k) => {
         const i = fileList.indexOf(r.file);
-        const use = `{ file: ${JSON.stringify(label(r.use.module))}, version: ${JSON.stringify(version)}, refs: ${JSON.stringify(r.refs)}, live: ${JSON.stringify(r.live)}, values: ${r.values}${r.use.styles ? `, styles: ${JSON.stringify(r.use.styles)}` : ""} }`;
-        return `run(m${i}, ${use}${dom ? `, ${dom}` : ""});`;
+        return `run(m${i}, ${placeholder ? `__arcm_use_${k}__` : data[k]}${dom ? `, ${dom}` : ""});`;
       }),
     ].join("\n");
+  };
 
   // ###################
   // Where a runtime import of this spec is written, for bundle errors
@@ -1598,6 +1608,7 @@ export default function prepareRuntime(result) {
     scripts,
     sourceOf,
     entry,
+    useData,
     warnings,
     importPosition,
   };
