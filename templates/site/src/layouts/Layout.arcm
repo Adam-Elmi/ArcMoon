@@ -1,0 +1,45 @@
+# The frame of every page: head, menu, the page, footer
+# Props: title (this page's title), section ("home", "about" or "contact": marks the menu link)
+${
+  const { title, section = "" } = ArcMoon.props();
+  const links = [
+    { id: "home", text: "Home", href: "/" },
+    { id: "about", text: "About", href: "/about.html" },
+    { id: "contact", text: "Contact", href: "/contact.html" }
+  ];
+}$
+
+[doctype!]
+[html = lang: "en"]
+  [head]
+    [meta = charset: "utf-8" !]
+    [meta = name: "viewport", content: "width=device-width, initial-scale=1" !]
+    [title]${ title }$ · {{title}}[end]
+  [end]
+  [body]
+    [div = class: "page"]
+      [header]
+        [a = href: "/", class: "brand"]{{title}}[end]
+        [nav]
+          [for-each = ${ links }$, as: "item"]
+            [a = href: ${ item.href }$, aria-current: ${ item.id === section ? "page" : null }$]${ item.text }$[end]
+          [end]
+        [end]
+      [end]
+      [main][slot!][end]
+      [footer]{{title}}[end]
+    [end]
+  [end]
+[end]
+
+# A style in a component only affects this component's elements
+[style]
+  .page { font: 16px/1.6 system-ui, sans-serif; color: #1f2328; max-width: 44rem; margin: 0 auto; padding: 0 1.25rem; }
+  header { display: flex; justify-content: space-between; align-items: center; padding: 1.25rem 0; border-bottom: 1px solid #d0d7de; }
+  .brand { font-weight: 700; color: inherit; text-decoration: none; }
+  nav { display: flex; gap: 1rem; }
+  nav a { color: #57606a; text-decoration: none; }
+  nav a[aria-current="page"] { color: #1f2328; font-weight: 600; }
+  main { padding: 2rem 0; min-height: 50vh; }
+  footer { padding: 1.25rem 0; border-top: 1px solid #d0d7de; color: #57606a; font-size: 0.9rem; }
+[end]

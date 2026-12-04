@@ -1,0 +1,12 @@
+# A component: props come in, and [slot!] is where the caller's text goes
+${ const { title } = ArcMoon.props(); }$
+[div = class: "card"]
+  [h2]${ title }$[end]
+  [slot!]
+[end]
+
+# A style in a component only affects this component
+[style]
+  .card { border: 1px solid #d0d7de; border-radius: 8px; padding: 1rem 1.25rem; }
+  h2 { margin: 0 0 0.5rem; font-size: 1.1rem; }
+[end]

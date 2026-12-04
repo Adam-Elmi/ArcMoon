@@ -1,0 +1,6 @@
+[import = Layout: "@/layouts/Layout.arcm" !]
+
+[Layout = title: "Contact", section: "contact"]
+  [h1]Contact[end]
+  [p]Tell people how to reach you. This page is pages/contact.arcm.[end]
+[end:Layout]

@@ -1,0 +1,6 @@
+[import = Layout: "@/layouts/Layout.arcm" !]
+
+[Layout = title: "About", section: "about"]
+  [h1]About[end]
+  [p]Say who you are and what you do. This page is pages/about.arcm.[end]
+[end:Layout]

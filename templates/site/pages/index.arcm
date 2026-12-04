@@ -1,0 +1,7 @@
+[import = Layout: "@/layouts/Layout.arcm" !]
+
+[Layout = title: "Home", section: "home"]
+  [h1]Welcome to {{title}}[end]
+  [p]This is the home page. Every page in pages/ shares the layout in src/layouts/Layout.arcm, so the menu and the footer are written once.[end]
+  [p]Add a page by adding a file to pages/. Save, and the browser reloads.[end]
+[end:Layout]

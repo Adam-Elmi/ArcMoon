@@ -1,0 +1,24 @@
+# The page: it uses one component and has its own style
+[import = Card: "@/components/Card.arcm" !]
+
+[doctype!]
+[html = lang: "en"]
+  [head]
+    [meta = charset: "utf-8" !]
+    [meta = name: "viewport", content: "width=device-width, initial-scale=1" !]
+    [title]{{title}}[end]
+  [end]
+  [body]
+    [main]
+      [h1]Hello from {{title}}[end]
+      [p]Edit pages/index.arcm and save. The browser reloads by itself.[end]
+      [Card = title: "A component"]It lives in src/components/Card.arcm. Give it a title and a body.[end:Card]
+    [end]
+  [end]
+[end]
+
+# A style in a page is global
+[style]
+  body { margin: 0; font: 16px/1.6 system-ui, sans-serif; color: #1f2328; }
+  main { max-width: 40rem; margin: 3rem auto; padding: 0 1.25rem; }
+[end]
