@@ -11,14 +11,21 @@ import { compile } from "./compile.js";
 import { arcmFiles } from "./file.js";
 import { getResolvedConfigPath, loadConfig } from "./config.js";
 import { sharedWorker } from "../../node/evaluator.js";
-import { dim, reportError } from "./report.js";
+import { dim, reportError, errorDetails } from "./report.js";
 import { CONFIG_FILE } from "../constants.js";
 
-const reloadScript = '<script>new EventSource("/__arcmoon/reload").onmessage=()=>location.reload()</script>';
+import { overlayScript } from "./overlay.js";
+import { loadHighlighter, highlightedFrame } from "./highlight.js";
+
+// reload on every change, and show errors thrown in the browser; only the dev server adds these
+// A connection that drops and comes back (sleep, a restart, a network blip) misses changes saved meanwhile, so the server
+// names its version when a tab connects, and a tab that reconnects to a different version reloads.
+export const reloadClient = '(function(){var v,e=new EventSource("/__arcmoon/reload");e.onmessage=function(){location.reload()};e.addEventListener("hello",function(m){if(v!==undefined&&v!==m.data)location.reload();v=m.data})})()';
+const reloadScript = `<script>${reloadClient}</script>${overlayScript}`;
 const logo = `data:image/svg+xml;base64,${readFileSync(new URL("../../assets/arcmoon-new-logo.svg", import.meta.url)).toString("base64")}`;
-const errorPage = (message) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ArcMoon compile error</title><style>
-:root{color-scheme:dark;--ink:#e6e8eb;--muted:#9a9da5;--line:#2a2c30;--red:#ff7278;--page:#0d0e10}*{box-sizing:border-box}body{min-height:100vh;margin:0;padding:24px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 35%,#17191d 0,#0d0e10 72%);color:var(--ink);font:14px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}.card{width:min(100%,760px);overflow:hidden;background:#131416;border:1px solid #292b2f;border-radius:10px;box-shadow:0 24px 80px #0005}.windowbar{height:44px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;background:#17181b;border-bottom:1px solid #292b2f}.brand{display:flex;align-items:center;gap:9px;color:#d6d8dd;font-size:13px;font-weight:600}.logo{display:block;width:22px;height:22px;object-fit:contain}.context{color:#777b84;font:10px "JetBrains Mono",ui-monospace,monospace;letter-spacing:.08em}.head{display:flex;align-items:flex-start;gap:14px;padding:30px 32px 0}.icon{width:28px;height:28px;flex:none;display:grid;place-items:center;border:1px solid #653538;border-radius:7px;background:#321e20;color:#ff8888;font-size:16px;font-weight:700}.eyebrow{margin:0 0 5px;color:#ff8888;font:600 10px "JetBrains Mono",ui-monospace,monospace;letter-spacing:.1em}h1{margin:0;color:#f1f1f2;font-size:20px;font-weight:550;line-height:1.35;letter-spacing:-.02em}.body{padding:16px 32px 30px 74px}p{margin:0 0 18px;color:#a5a7ae;font-size:13px}pre{margin:0;padding:15px 17px;overflow:auto;border:1px solid #303238;border-radius:6px;background:#0e0f11;color:#ff9b91;font:12px/1.7 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:520px){body{padding:12px}.head{padding:24px 20px 0}.body{padding:14px 20px 22px 62px}.context{font-size:9px}h1{font-size:18px}}
-</style></head><body><main class="card" role="alert"><div class="windowbar"><div class="brand"><img class="logo" src="${logo}" alt="ArcMoon logo">ArcMoon</div><span class="context">DEV SERVER</span></div><header class="head"><span class="icon" aria-hidden="true">!</span><div><p class="eyebrow">COMPILER ERROR</p><h1>ArcMoon file could not be compiled</h1></div></header><section class="body"><p>Fix the error in this file or one of its dependencies, then save to reload.</p><pre>${escapeHtml(message)}</pre></section></main>${reloadScript}</body></html>`;
+const errorPage = (err, coloredFrame = null) => { const { kind, message, where, frame } = errorDetails(err); return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ArcMoon compile error</title><style>
+:root{color-scheme:dark;--ink:#e6e8eb;--muted:#9a9da5;--line:#2a2c30;--red:#ff7278;--page:#0d0e10}*{box-sizing:border-box}body{min-height:100vh;margin:0;padding:24px;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 35%,#17191d 0,#0d0e10 72%);color:var(--ink);font:14px/1.6 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}.card{width:min(100%,760px);overflow:hidden;background:#131416;border:1px solid #292b2f;border-radius:10px;box-shadow:0 24px 80px #0005}.windowbar{height:44px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;background:#17181b;border-bottom:1px solid #292b2f}.brand{display:flex;align-items:center;gap:9px;color:#d6d8dd;font-size:13px;font-weight:600}.logo{display:block;width:22px;height:22px;object-fit:contain}.where{margin:14px 0 8px;color:#8ab4ff;font:12px "JetBrains Mono",ui-monospace,monospace}.frame{color:#d6d8dd}.context{color:#777b84;font:10px "JetBrains Mono",ui-monospace,monospace;letter-spacing:.08em}.head{display:flex;align-items:flex-start;gap:14px;padding:30px 32px 0}.icon{width:28px;height:28px;flex:none;display:grid;place-items:center;border:1px solid #653538;border-radius:7px;background:#321e20;color:#ff8888;font-size:16px;font-weight:700}.eyebrow{margin:0 0 5px;color:#ff8888;font:600 10px "JetBrains Mono",ui-monospace,monospace;letter-spacing:.1em}h1{margin:0;color:#f1f1f2;font-size:20px;font-weight:550;line-height:1.35;letter-spacing:-.02em}.body{padding:16px 32px 30px 74px}p{margin:0 0 18px;color:#a5a7ae;font-size:13px}pre{margin:0;padding:15px 17px;overflow:auto;border:1px solid #303238;border-radius:6px;background:#0e0f11;color:#ff9b91;font:12px/1.7 "JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}@media(max-width:520px){body{padding:12px}.head{padding:24px 20px 0}.body{padding:14px 20px 22px 62px}.context{font-size:9px}h1{font-size:18px}}
+</style></head><body><main class="card" role="alert"><div class="windowbar"><div class="brand"><img class="logo" src="${logo}" alt="ArcMoon logo">ArcMoon</div><span class="context">DEV SERVER</span></div><header class="head"><span class="icon" aria-hidden="true">!</span><div><p class="eyebrow">${escapeHtml(kind)}</p><h1>ArcMoon file could not be compiled</h1></div></header><section class="body"><p>Fix the error in this file or one of its dependencies, then save to reload.</p><pre>${escapeHtml(message)}</pre>${where ? `<p class="where">${escapeHtml(where)}</p>` : ""}${coloredFrame ? `<pre class="frame">${coloredFrame}</pre>` : frame ? `<pre class="frame">${escapeHtml(frame)}</pre>` : ""}</section></main>${reloadScript}</body></html>`; };
 const types = { ".html": "text/html", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon", ".woff": "font/woff", ".woff2": "font/woff2", ".txt": "text/plain", ".map": "application/json", ".wasm": "application/wasm" };
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -73,12 +80,25 @@ export function createDevServer({ root, pagesDir = root, config = {}, port = 300
 	const cache = new Map();
 	const clients = new Set();
 	let generation = 0;
+	const startedAt = Date.now();
 	let workChain = Promise.resolve();
 	let debounceTimer = null;
 	let pending = new Set();
 	let server;
 	let watcher;
 	let closed = false;
+	// arcmoon-highlight from the project, if it has one: error frames get colors. Loaded once, when the first error needs it.
+	let highlighter;
+	const coloredFrame = async (err) => {
+		if (!err?.source || !err.position) return null;
+		try {
+			highlighter ??= { fn: await loadHighlighter(root) };
+			if (!highlighter.fn) return null;
+			return highlightedFrame(highlighter.fn, await fsp.readFile(err.source, "utf8"), err.position);
+		} catch {
+			return null; // the plain frame is shown
+		}
+	};
 
 	const outputDir = path.resolve(root, config.outDir ?? "./dist");
 	const assetsDir = path.resolve(root, config.assetsDir ?? "assets");
@@ -202,7 +222,7 @@ export function createDevServer({ root, pagesDir = root, config = {}, port = 300
 		if (url.pathname.startsWith("/__arcmoon/")) {
 			if (url.pathname !== "/__arcmoon/reload" || req.method !== "GET") { res.writeHead(404).end("Not found"); return; }
 			res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" });
-			res.write(": connected\n\n");
+			res.write(`: connected\n\nevent: hello\ndata: ${startedAt}:${generation}\n\n`);
 			clients.add(res);
 			const ping = setInterval(() => res.write(": ping\n\n"), 25000);
 			res.on("close", () => { clearInterval(ping); clients.delete(res); });
@@ -223,13 +243,19 @@ export function createDevServer({ root, pagesDir = root, config = {}, port = 300
 			} catch (err) {
 				reportError(err);
 				res.writeHead(500, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-				res.end(errorPage(err?.message ?? err));
+				res.end(errorPage(err, await coloredFrame(err)));
 			}
 			return;
 		}
 		if (url.pathname === "/" && !(await fsp.stat(path.join(root, "index.arcm")).then((s) => s.isFile()).catch(() => false))) {
 			res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
 			res.end(await pageIndex());
+			return;
+		}
+		// A page that doesn't exist yet: keep the tab connected, so creating the file reloads it
+		if (!path.extname(url.pathname) || /\.html$/i.test(url.pathname)) {
+			res.writeHead(404, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+			res.end(req.method === "HEAD" ? undefined : `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Not found</title></head><body><h1>Not found</h1><p>No .arcm page for <code>${escapeHtml(url.pathname)}</code>. Create it and this page reloads.</p>${reloadScript}</body></html>`);
 			return;
 		}
 		const basename = path.basename(target);
