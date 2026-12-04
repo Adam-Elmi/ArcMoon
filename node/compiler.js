@@ -3,10 +3,11 @@
 // ###################
 
 import { readFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve, dirname, isAbsolute, join, relative, basename, sep } from "node:path";
 import { toHtml } from "hast-util-to-html";
 import loadModules from "../core/modules.js";
+import { arcmoonDir } from "./packages.js";
 import evaluate from "./evaluator.js";
 import buildRuntime, { bundlePages } from "./runtime.js";
 import prepareRuntime from "../core/runtime.js";
@@ -20,13 +21,32 @@ export { CompilerError };
 import pkg from "../package.json" with { type: "json" };
 
 // ###################
-// "pkg/File.arcm" is looked up in node_modules, like Node does
+// "pkg/File.arcm" is looked up in node_modules, like Node does.
+// A package that opts in with "arcmoon" in its package.json can also be imported without its
+// folder: { "arcmoon": true } is the package root, { "arcmoon": { "dir": "icons" } } is that folder.
+// The path as written always wins; the folder is tried only when that file doesn't exist.
 // ###################
-const fromNodeModules = (path, from) => {
+const packageName = (path) => {
+	const parts = path.split("/");
+	const len = parts[0].startsWith("@") ? 2 : 1;
+	return parts.length > len ? { name: parts.slice(0, len).join("/"), rest: parts.slice(len).join("/") } : null;
+};
+
+const fromNodeModules = (path, from, cache = new Map()) => {
+	const pkg = packageName(path);
 	let dir = dirname(from);
 	while (true) {
 		const file = join(dir, "node_modules", path);
 		if (existsSync(file)) return file;
+		if (pkg) {
+			const packageDir = join(dir, "node_modules", pkg.name);
+			const inner = arcmoonDir(packageDir, cache);
+			if (inner !== null) {
+				const mapped = join(packageDir, inner, pkg.rest);
+				// stay inside the package: "pkg/../../x.arcm" must not climb out of it
+				if (relative(packageDir, mapped).split(sep)[0] !== ".." && existsSync(mapped)) return mapped;
+			}
+		}
 		const up = dirname(dir);
 		if (up === dir) return resolve(dirname(from), "node_modules", path);
 		dir = up;
@@ -44,11 +64,12 @@ export const loadGraph = (options = {}) => {
 	const aliases = Object.fromEntries(
 		Object.entries(importAliases).map(([alias, target]) => [alias, resolve(cwd, target)])
 	);
+	const packageCache = new Map(); // one package.json read per package, per build
 	const host = {
 		resolve: (path, from) => {
 			if (isAbsolute(path)) return path;
 			if (path.startsWith(".")) return resolve(dirname(from), path);
-			return fromNodeModules(path, from);
+			return fromNodeModules(path, from, packageCache);
 		},
 		readFile: (file) => readFile(file, "utf8")
 	};
@@ -62,11 +83,21 @@ const defaultWarning = (w) => console.warn(formatWarning(w));
 // One page up to the page tree: load, warnings, protector, ${ }$
 // ###################
 const evaluatePage = async (options) => {
-	const { props = {}, removeComments = true, timeout = 5000, cwd = process.cwd(), root = cwd, onWarning = defaultWarning, worker } = options;
+	const { props = {}, removeComments = true, timeout = 5000, cwd = process.cwd(), root = cwd, onWarning = defaultWarning, worker, autoTrust, fetchCache } = options;
 	const graph = await loadGraph(options);
 	unknownTags(graph).forEach((w) => onWarning(w));
-	await check(graph, { root });
-	const result = await evaluate(graph, { props, removeComments, timeout, version: pkg.version, cwd, worker });
+	await check(graph, { root, autoTrust });
+	// fetchCache: { mode, dir, headers, stats } asks for the build-time fetch cache (off when not given); stats is filled here
+	const cache = fetchCache && { mode: fetchCache.mode, dir: fetchCache.dir, headers: fetchCache.headers };
+	const result = await evaluate(graph, {
+		props, removeComments, timeout, version: pkg.version, cwd, worker, fetchCache: cache,
+		onFetchWarning: (message) => onWarning({ source: graph.entry, message }),
+		onFetchStats: (s) => {
+			if (!fetchCache?.stats) return;
+			fetchCache.stats.network += s.network;
+			fetchCache.stats.cache += s.cache;
+		}
+	});
 	result.warnings.forEach((w) => onWarning(w));
 	const charset = charsetWarning(result.tree, graph.entry);
 	if (charset) onWarning(charset);
