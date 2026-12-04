@@ -34,11 +34,37 @@ export function createHost({ files = {}, baseUrl = null } = {}) {
 		throw new Error(`"${id}" is not loaded; use readFile from node:fs/promises to fetch it`);
 	};
 
+	// ###################
+	// A package with "arcmoon" in its package.json can be imported without its folder.
+	// The browser can't look around, so this only works when that package.json is in files.
+	// The path as written wins; the folder is tried only when that file isn't there.
+	// ###################
+	const fromPackage = (path) => {
+		const direct = toId(`/node_modules/${path}`);
+		if (table.has(direct)) return direct;
+		const parts = path.split("/");
+		const len = parts[0].startsWith("@") ? 2 : 1;
+		if (parts.length <= len) return direct;
+		const base = `/node_modules/${parts.slice(0, len).join("/")}`;
+		const manifest = table.get(`${base}/package.json`);
+		if (manifest === undefined) return direct;
+		let field;
+		try {
+			field = JSON.parse(manifest).arcmoon;
+		} catch {
+			return direct;
+		}
+		const dir = field === true ? "" : field && typeof field === "object" && typeof field.dir === "string" ? field.dir : field && typeof field === "object" && !Array.isArray(field) ? "" : null;
+		if (dir === null) return direct;
+		const mapped = toId(`${base}/${dir}/${parts.slice(len).join("/")}`);
+		return mapped.startsWith(`${base}/`) && table.has(mapped) ? mapped : direct;
+	};
+
 	return {
 		resolve: (path, from) => {
 			if (path.startsWith("/")) return toId(path);
 			if (path.startsWith(".")) return resolve(dirname(from), path);
-			return toId(`/node_modules/${path}`);
+			return fromPackage(path);
 		},
 		readFile,
 		readFileSync,
