@@ -3,6 +3,8 @@
 // ###################
 
 import { parentPort } from "node:worker_threads";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { createCachedFetch } from "./fetch-cache.js";
 import { evaluateInThread } from "./evaluator.js";
 import { unsendable } from "../core/runtime.js";
 
@@ -32,9 +34,26 @@ const makeSendable = (result) => {
 	return result;
 };
 
+// ###################
+// fetch in ${ }$ code: a run that asks for the cache (options.fetchCache) gets a caching fetch; every other run gets
+// the real one. The choice follows the run through its awaits (AsyncLocalStorage), so runs can't affect each other.
+// ###################
+const realFetch = globalThis.fetch;
+const perRun = new AsyncLocalStorage();
+globalThis.fetch = (input, init) => (perRun.getStore()?.fetch ?? realFetch)(input, init);
+
 parentPort.on("message", async ({ id, graph, options }) => {
 	try {
-		const result = await evaluateInThread(graph, { ...options, timeout: 0, onRun: (file) => parentPort.postMessage({ id, running: file }) });
+		const cached = options.fetchCache
+			? createCachedFetch({ ...options.fetchCache, fetch: realFetch, warn: (message) => parentPort.postMessage({ id, fetchWarning: message }) })
+			: null;
+		const run = () => evaluateInThread(graph, { ...options, timeout: 0, onRun: (file) => parentPort.postMessage({ id, running: file }) });
+		let result;
+		try {
+			result = await (cached ? perRun.run(cached, run) : run());
+		} finally {
+			if (cached) parentPort.postMessage({ id, fetchStats: cached.stats }); // before the result, so the caller has it when the page is done
+		}
 		try {
 			parentPort.postMessage({ id, result: makeSendable(result) });
 		} catch (err) {
