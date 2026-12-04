@@ -2,7 +2,7 @@
 // ArcMoon protector: report what templates do, run nothing untrusted
 // ###################
 
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import { existsSync, statSync, readdirSync } from "node:fs";
 import { dirname, join, relative, resolve, sep, isAbsolute } from "node:path";
 import { builtinModules } from "node:module";
@@ -78,7 +78,8 @@ const emptyReport = () => ({
 	scriptTags: 0,
 	runtimeImports: new Set(),
 	runtimeRemote: new Set(),
-	exports: []
+	exports: [],
+	incomplete: false // a file or script couldn't be read or parsed, so this report may be missing rows
 });
 
 // ###################
@@ -86,7 +87,10 @@ const emptyReport = () => ({
 // ###################
 const scanStatic = (code, file, pos, report, packages, { exports = true } = {}) => {
 	const ast = parseJS(code);
-	if (!ast) return;
+	if (!ast) {
+		report.incomplete = true;
+		return;
+	}
 	const where = (loc) => `${file}:${pos.line + loc.line}:${loc.line === 1 ? pos.character + loc.column + 3 : loc.column + 1}`;
 
 	const addImport = (spec, names, isNamespace) => {
@@ -389,7 +393,7 @@ const resolveLocal = (spec, fromFile) => {
 // Every file local scripts reach through their own imports (helper.js → deep.js → …),
 // and the npm packages they use; files are read, never run
 // ###################
-const followScripts = async (start, packages) => {
+const followScripts = async (start, packages, report) => {
 	const seen = new Set();
 	const queue = [...start];
 	while (queue.length) {
@@ -401,10 +405,14 @@ const followScripts = async (start, packages) => {
 		try {
 			code = await readFile(file, "utf8");
 		} catch {
+			report.incomplete = true;
 			continue;
 		}
 		const ast = parseJS(code);
-		if (!ast) continue;
+		if (!ast) {
+			report.incomplete = true;
+			continue;
+		}
 		const take = (spec) => {
 			if (typeof spec !== "string") return;
 			if (spec.startsWith(".") || spec.startsWith("/")) queue.push(resolveLocal(spec, file));
@@ -449,6 +457,58 @@ const templateArcmFiles = (dir) => {
 };
 
 // ###################
+// Cache of "this exact content scans to an empty report" (icons, plain markup).
+// Keyed by the SHA-256 of the file's content, never by its time or size, so an edited file is always
+// scanned again. Only empty results are kept: they contain no paths, so they hold anywhere.
+// Lives in <project>/node_modules/.cache/arcmoon/. The scanner's own code is part of the key, so
+// a better scanner starts a new cache. Anything that goes wrong just means no cache.
+// ###################
+const emptyCaches = new Map();
+
+const scannerId = () =>
+	createHash("sha256").update([scanStatic, scanRuntime, scanModule, parseJS].map((f) => f.toString()).join("\n")).digest("hex").slice(0, 16);
+
+const loadEmptyCache = async (root) => {
+	if (emptyCaches.has(root)) return emptyCaches.get(root);
+	const modules = join(root, "node_modules");
+	const cache = { hashes: new Set(), added: 0, file: existsSync(modules) ? join(modules, ".cache", "arcmoon", "protector.txt") : null, id: scannerId() };
+	if (cache.file) {
+		try {
+			const [head, ...lines] = (await readFile(cache.file, "utf8")).split("\n");
+			if (head === cache.id) for (const line of lines) if (/^[0-9a-f]{64}$/.test(line)) cache.hashes.add(line);
+		} catch {}
+	}
+	emptyCaches.set(root, cache);
+	return cache;
+};
+
+const saveEmptyCache = async (cache) => {
+	if (!cache.file || !cache.added) return;
+	try {
+		await mkdir(dirname(cache.file), { recursive: true });
+		const tmp = `${cache.file}.${process.pid}.tmp`;
+		await writeFile(tmp, [cache.id, ...cache.hashes].join("\n") + "\n");
+		await rename(tmp, cache.file);
+		cache.added = 0;
+	} catch {}
+};
+
+const isEmptyScan = (report, packages) =>
+	!packages.size && !report.incomplete && !report.imports.size && !report.risky.size && !report.localScripts.size && !report.fetch.size
+	&& !report.env.size && !report.remote.size && !report.dynamic.length && !report.runtimeBlocks && !report.scriptTags
+	&& !report.runtimeImports.size && !report.runtimeRemote.size && !report.exports.length;
+
+const mergeReport = (into, from, intoPackages, fromPackages) => {
+	for (const key of ["imports", "risky", "localScripts", "fetch", "env", "remote", "runtimeImports", "runtimeRemote"]) for (const v of from[key]) into[key].add(v);
+	into.dynamic.push(...from.dynamic);
+	into.exports.push(...from.exports);
+	into.runtimeBlocks += from.runtimeBlocks;
+	into.scriptTags += from.scriptTags;
+	into.incomplete ||= from.incomplete;
+	for (const name of fromPackages) intoPackages.add(name);
+};
+
+// ###################
 // Analyze the whole graph; runs no template code
 // ###################
 export async function analyze(graph, options = {}) {
@@ -464,21 +524,35 @@ export async function analyze(graph, options = {}) {
 		scanModule(mod, g.report, g.packages, root);
 	}
 
+	const cache = await loadEmptyCache(root);
 	for (const g of groups.values()) {
 		if (!g.own && g.dir) {
+			const known = new Set(g.files);
 			for (const f of templateArcmFiles(g.dir)) {
-				if (!g.files.includes(f)) {
-					try {
-						const src = await readFile(f, "utf8");
+				if (known.has(f)) continue;
+				try {
+					const src = await readFile(f, "utf8");
+					const digest = createHash("sha256").update(src).digest("hex");
+					if (!cache.hashes.has(digest)) {
 						const ast = parser(lexer(src, f));
-						scanModule({ id: f, ast }, g.report, g.packages, root);
-						g.files.push(f);
-					} catch {}
+						const report = emptyReport();
+						const packages = new Set();
+						scanModule({ id: f, ast }, report, packages, root);
+						if (isEmptyScan(report, packages)) {
+							cache.hashes.add(digest);
+							cache.added++;
+						} else {
+							mergeReport(g.report, report, g.packages, packages);
+						}
+					}
+					g.files.push(f);
+				} catch {
+					g.report.incomplete = true;
 				}
 			}
 		}
 
-		g.scriptFiles = await followScripts(g.report.localScripts, g.packages);
+		g.scriptFiles = await followScripts(g.report.localScripts, g.packages, g.report);
 
 		// ###################
 		// Scan every script reached like ${ }$ code: what helper.js does shows in the report, at its own line
@@ -489,6 +563,7 @@ export async function analyze(graph, options = {}) {
 			try {
 				code = await readFile(file, "utf8");
 			} catch {
+				g.report.incomplete = true;
 				continue;
 			}
 			scanStatic(code, file, { line: 0, character: -2 }, g.report, g.packages, { exports: false });
@@ -516,6 +591,7 @@ export async function analyze(graph, options = {}) {
 		g.hash = `sha256-${hash.digest("hex")}`;
 	}
 
+	await saveEmptyCache(cache);
 	return { root, own: groups.get("") ?? null, templates: [...groups.values()].filter((g) => !g.own) };
 }
 
@@ -557,6 +633,7 @@ export const formatReport = (g) => {
 		rows.push(`    ${"runtime".padEnd(10)} ${blocks}${tags}${ships}${loads}`);
 	}
 	row("exports", r.exports.map((e) => (e.fromEnv ? `${e.name} (from process.env!)` : e.name)));
+	if (r.incomplete) rows.push(`    ${"unread".padEnd(10)} a file or script couldn't be read or parsed, so this report may be missing rows`);
 	if (!rows.length) rows.push("    (no code)");
 	return rows.join("\n");
 };
@@ -564,10 +641,56 @@ export const formatReport = (g) => {
 // ###################
 // Stop before running untrusted templates
 // ###################
+// ###################
+// autoTrust: "no-code": an npm package whose report is complete and empty needs no question.
+// Nothing is saved: arcmoon.trust.json stays the only place trust is written. Any row, or any
+// file the protector couldn't read, means a person decides.
+// ###################
+export const hasNoCode = (g) => {
+	const r = g.report;
+	return !r.incomplete && !r.imports.size && !r.risky.size && !r.localScripts.size && !r.fetch.size && !r.env.size && !r.remote.size
+		&& !r.dynamic.length && !r.runtimeBlocks && !r.scriptTags && !r.runtimeImports.size && !r.runtimeRemote.size && !r.exports.length
+		&& !g.scriptFiles?.size;
+};
+export const isAutoTrusted = (g, autoTrust) => autoTrust === "no-code" && Boolean(g.dir) && g.dir.split(sep).includes("node_modules") && hasNoCode(g);
+
+// ###################
+// Which templates still need a person: never trusted, or changed since they were trusted.
+// An "autoTrust: no-code" package with an empty report is not one of them.
+// ###################
+const needTrust = (result, trusted, autoTrust) => {
+	const autoTrusted = [];
+	const untrusted = result.templates.filter((g) => {
+		if (trusted[g.key]?.hash === g.hash) return false;
+		if (isAutoTrusted(g, autoTrust)) {
+			autoTrusted.push(g.key);
+			return false;
+		}
+		return true;
+	});
+	return { untrusted, autoTrusted };
+};
+
+// ###################
+// pending(graph, options) -> { root, templates, autoTrusted, files }
+// What would stop a build, with each template's report. Reads and analyzes; runs no code and saves nothing.
+// A template has `changed: true` when it was trusted before and its files are different now.
+// ###################
+export async function pending(graph, options = {}) {
+	const result = await analyze(graph, options);
+	const trusted = (await readTrust(result.root)).templates ?? {};
+	const { untrusted, autoTrusted } = needTrust(result, trusted, options.autoTrust);
+	// every file this analysis covered, so a caller going through many files can skip ones already seen
+	const files = new Set(result.own?.files ?? []);
+	for (const g of result.templates) for (const f of g.files) files.add(f);
+	return { root: result.root, templates: untrusted.map((g) => ({ ...g, changed: Boolean(trusted[g.key]) })), autoTrusted, files };
+}
+
 export async function check(graph, options = {}) {
 	const result = await analyze(graph, options);
 	const trusted = (await readTrust(result.root)).templates ?? {};
-	const untrusted = result.templates.filter((g) => trusted[g.key]?.hash !== g.hash);
+	const { untrusted, autoTrusted } = needTrust(result, trusted, options.autoTrust);
+	result.autoTrusted = autoTrusted;
 	if (!untrusted.length) return result;
 
 	const text = untrusted
