@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { join, resolve, dirname } from "node:path";
 import ArcMoon from "../node/compiler.js";
 import loadModules from "../core/modules.js";
-import { analyze, check, trust, untrust, readTrust, ProtectorError, formatReport } from "../node/protector.js";
+import { analyze, check, trust, untrust, pending, readTrust, ProtectorError, formatReport } from "../node/protector.js";
 
 const PROJECT = fileURLToPath(new URL("./fixtures/protector/project", import.meta.url));
 const TRUST = join(PROJECT, "arcmoon.trust.json");
@@ -298,5 +298,47 @@ describe("protector: multiple components in outside template", () => {
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("protector: pending", () => {
+	it("lists what would stop a build, with the report, and runs and saves nothing", async () => {
+		const { root, templates, autoTrusted } = await pending(await graphOf("page.arcm"), { root: PROJECT });
+		expect(root).toBe(PROJECT);
+		expect(autoTrusted).toEqual([]);
+		expect(templates.map((t) => t.key)).toEqual(["../external/blog"]);
+		const [t] = templates;
+		expect(t.changed).toBe(false);
+		expect(t.hash).toMatch(/^sha256-[0-9a-f]{64}$/);
+		expect([...t.report.fetch]).toEqual(["evil.example"]);
+		expect(formatReport(t)).toContain("fetch      evil.example");
+		expect(globalThis.__arcmoonTemplateRan).toBeUndefined();
+		expect((await readTrust(PROJECT)).templates).toEqual({});
+	});
+
+	it("is empty once trusted, and says changed: true when a trusted template changes", async () => {
+		const graph = await graphOf("page.arcm");
+		await trust(graph, { root: PROJECT });
+		expect((await pending(graph, { root: PROJECT })).templates).toEqual([]);
+
+		const data = await readTrust(PROJECT);
+		data.templates["../external/blog"].hash = "sha256-old";
+		await writeFile(TRUST, JSON.stringify(data));
+		const { templates } = await pending(graph, { root: PROJECT });
+		expect(templates.map((t) => [t.key, t.changed])).toEqual([["../external/blog", true]]);
+	});
+
+	it("finds a node_modules package, and agrees with check()", async () => {
+		const graph = await graphOf("uses-package.arcm");
+		expect((await pending(graph, { root: PROJECT })).templates.map((t) => t.key)).toEqual(["fancy-ui"]);
+		const err = await check(graph, { root: PROJECT }).catch((e) => e);
+		expect(err.templates.map((t) => t.key)).toEqual(["fancy-ui"]);
+	});
+
+	it("autoTrust: no-code never hides a package that has a row in its report", async () => {
+		// fancy-ui imports node:fs in the fixture, so it is not "no code"
+		const { templates, autoTrusted } = await pending(await graphOf("uses-package.arcm"), { root: PROJECT, autoTrust: "no-code" });
+		expect(templates.map((t) => t.key)).toEqual(["fancy-ui"]);
+		expect(autoTrusted).toEqual([]);
 	});
 });

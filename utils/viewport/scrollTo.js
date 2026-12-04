@@ -16,12 +16,21 @@ export function scrollTo(target, options = {}) {
 	if (typeof target === "number") {
 		top = target;
 	} else {
-		const el = typeof target === "string" ? document.querySelector(target) : target;
-		if (!el) return Promise.resolve(false);
+		let el = target;
+		if (typeof target === "string") {
+			try {
+				el = document.querySelector(target);
+			} catch {
+				return Promise.resolve(false); // not a valid selector
+			}
+		}
+		if (!el || typeof el.getBoundingClientRect !== "function") return Promise.resolve(false);
 		const base = isWindow ? 0 : box.getBoundingClientRect().top;
 		top = el.getBoundingClientRect().top - base + current() - offset;
   }
 	
+	if (!Number.isFinite(top)) return Promise.resolve(false); // NaN or Infinity: the browser would jump to 0
+
 	top = Math.max(0, Math.min(top, max()));
 
 	if (behavior === "smooth" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) behavior = "auto";

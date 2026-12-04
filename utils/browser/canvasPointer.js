@@ -12,7 +12,7 @@ export function canvasPointer(target, handlers = {}, options = {}) {
 	if (typeof window === "undefined") return () => {};
 
 	const canvas = resolveEl(target);
-	if (!canvas || typeof canvas.addEventListener !== "function") return () => {};
+	if (!canvas || typeof canvas.addEventListener !== "function" || !canvas.style) return () => {};
 
 	const { down, move, up } = handlers;
 	const prevTouchAction = canvas.style.touchAction;

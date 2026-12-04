@@ -2,6 +2,7 @@
 // target: window (or null) or any scrollable element. cb({ x, y, dx, dy, direction }) runs at most once per frame.
 // direction is "down", "up" or null (horizontal-only scroll)
 export function onScroll(target, cb, options = {}) {
+	if (typeof cb !== "function") throw new TypeError(`onScroll expected a function, got ${typeof cb}`);
 	if (typeof window === "undefined") return () => {};
 
 	const el = target ?? window;

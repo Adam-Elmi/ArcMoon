@@ -1,7 +1,13 @@
 const resolveEl = (target) => {
 	if (!target) return null;
 	if (typeof Node !== "undefined" && target instanceof Node) return target;
-	if (typeof target === "string" && typeof document !== "undefined") return document.querySelector(target);
+	if (typeof target === "string" && typeof document !== "undefined") {
+		try {
+			return document.querySelector(target);
+		} catch {
+			return null; // not a valid selector
+		}
+	}
 	if (typeof target === "function") return target();
 	return target.current ?? target.el ?? null;
 };
@@ -34,6 +40,14 @@ const isVisible = (el) => {
 };
 
 // ###################
+// Traps are stacked: only the newest one holds focus, so two dialogs don't fight over it.
+// When it is disposed, the one under it takes over again.
+// A trap whose container left the page without dispose() holds nothing: Tab would be blocked
+// for good, so it is skipped and the one under it (or the page) gets the keyboard.
+// ###################
+const traps = [];
+
+// ###################
 // lockFocus(target, options?) -> dispose
 // options: { initialFocus = true, returnFocus = true, preventScroll = false }
 // ###################
@@ -48,17 +62,31 @@ export function lockFocus(target, options = {}) {
 	const { initialFocus = true, returnFocus = true, preventScroll = false } = options;
 
 	const prevActive = document.activeElement;
+	const trap = { container };
+	const isTop = () => {
+		for (let i = traps.length - 1; i >= 0; i--) {
+			if (traps[i].container.isConnected !== false) return traps[i] === trap;
+		}
+		return false;
+	};
 
 	const getFocusable = () => {
 		const candidates = Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR));
 		return candidates.filter(isVisible);
 	};
 
+	let addedTabindex = false;
+	traps.push(trap); // before the first focus move, or the trap under this one would pull focus back
+
 	// Perform initial focus
 	if (initialFocus) {
 		let toFocus = null;
 		if (typeof initialFocus === "string") {
-			toFocus = container.querySelector(initialFocus);
+			try {
+				toFocus = container.querySelector(initialFocus);
+			} catch {
+				toFocus = null; // not a valid selector: the first focusable one is used
+			}
 		} else if (typeof Node !== "undefined" && initialFocus instanceof Node) {
 			toFocus = initialFocus;
 		}
@@ -73,12 +101,14 @@ export function lockFocus(target, options = {}) {
 		} else {
 			if (!container.hasAttribute("tabindex")) {
 				container.setAttribute("tabindex", "-1");
+				addedTabindex = true;
 			}
 			container.focus?.({ preventScroll });
 		}
 	}
 
 	const onKeyDown = (e) => {
+		if (!isTop()) return;
 		if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey) return;
 
 		const focusables = getFocusable();
@@ -106,6 +136,7 @@ export function lockFocus(target, options = {}) {
 	};
 
 	const onFocusIn = (e) => {
+		if (!isTop()) return;
 		if (!container.contains(e.target)) {
 			const focusables = getFocusable();
 			const first = focusables[0] ?? container;
@@ -120,6 +151,8 @@ export function lockFocus(target, options = {}) {
 	return () => {
 		if (disposed) return;
 		disposed = true;
+		traps.splice(traps.indexOf(trap), 1);
+		if (addedTabindex) container.removeAttribute("tabindex");
 
 		document.removeEventListener("keydown", onKeyDown, true);
 		document.removeEventListener("focusin", onFocusIn, true);

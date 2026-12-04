@@ -24,20 +24,10 @@ Keep any other settings already in your config. ArcMoon reads this file from the
 
 ## Use Arci's built-in Lucide icons
 
-Add a Lucide alias to `importAliases` in `arcmoon.config.js`:
-
-```js
-export default {
-	importAliases: {
-		"@lucide": "./node_modules/@adam-elmi/arci/icons/lucide"
-	}
-};
-```
-
-If you already have `importAliases`, add `@lucide` to it without removing your other aliases. Then import and use an icon:
+No config is needed. This package declares `"arcmoon": { "dir": "icons" }` in its `package.json`, so ArcMoon 1.2 and newer import the icons by the package name:
 
 ```ini
-[import = ArrowLeft: "@lucide/arrow-left.arcm" !]
+[import = ArrowLeft: "@adam-elmi/arci/lucide/arrow-left.arcm" !]
 [ArrowLeft = width: 30, height: 30, color: "purple" !]
 ```
 

@@ -7,7 +7,12 @@ export function limit(fn, ms = 300, options = {}) {
 		throw new TypeError(`limit expected a function, got ${typeof fn}`);
 	}
 
-	const { leading = true, trailing = true } = options;
+	// setTimeout runs a wait above 2147483647 ms (about 24 days) at once, so it is refused
+	if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0 || ms > 2147483647) {
+		throw new TypeError(`limit expected ms to be a number of 0 or more, up to 2147483647, got ${String(ms)}`);
+	}
+
+	const { leading = true, trailing = true } = options ?? {};
 	let timer = null;
 	let lastArgs = null;
 	let lastThis = null;

@@ -10,24 +10,14 @@ Install the collection in your ArcMoon project:
 npm install arci-icons-tabler
 ```
 
-Add an alias to `importAliases` in `arcmoon.config.js`:
-
-```js
-export default {
-	importAliases: {
-		"@tabler-icons": "./node_modules/arci-icons-tabler/icons"
-	}
-};
-```
-
-If you already have `importAliases`, add this entry without removing your other aliases.
+No config is needed. The package declares `"arcmoon": { "dir": "icons" }` in its `package.json`, so ArcMoon 1.2 and newer import its icons by the package name.
 
 ## Use an icon
 
 Import the component and pass SVG attributes or ArcMoon styling props:
 
 ```ini
-[import = OutlineHome: "@tabler-icons/outline/home.arcm" !]
+[import = OutlineHome: "arci-icons-tabler/outline/home.arcm" !]
 [OutlineHome = width: 28, height: 28, color: "rebeccapurple", css.background-color: "#f3e8ff" !]
 ```
 

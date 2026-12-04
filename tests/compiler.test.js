@@ -335,3 +335,59 @@ describe("compile: a component's final line break", () => {
 		});
 	});
 });
+
+describe("imports from npm packages with an arcmoon field", () => {
+	const setup = async (packages) => {
+		const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
+		const { tmpdir } = await import("node:os");
+		const { join, dirname } = await import("node:path");
+		const root = await mkdtemp(join(tmpdir(), "arcm-npm-"));
+		for (const [file, text] of Object.entries(packages)) {
+			await mkdir(dirname(join(root, file)), { recursive: true });
+			await writeFile(join(root, file), text);
+		}
+		return root;
+	};
+	const graph = async (root, path) => {
+		const { loadGraph } = await import("../node/compiler.js");
+		const g = await loadGraph({ src: `[import = X: "${path}" !][X!]`, cwd: root });
+		return [...g.modules.keys()].find((id) => id.includes("node_modules"))?.slice(root.length + 1);
+	};
+
+	it("imports without the folder when the package sets arcmoon.dir", async () => {
+		const root = await setup({
+			"node_modules/icons/package.json": `{ "name": "icons", "arcmoon": { "dir": "svg" } }`,
+			"node_modules/icons/svg/home.arcm": `[i]home[end]`
+		});
+		expect(await graph(root, "icons/home.arcm")).toBe("node_modules/icons/svg/home.arcm");
+	});
+
+	it("uses the package root for \"arcmoon\": true, and scoped names", async () => {
+		const root = await setup({
+			"node_modules/@me/ui/package.json": `{ "name": "@me/ui", "arcmoon": true }`,
+			"node_modules/@me/ui/Button.arcm": `[b]x[end]`
+		});
+		expect(await graph(root, "@me/ui/Button.arcm")).toBe("node_modules/@me/ui/Button.arcm");
+	});
+
+	it("keeps the path as written first, so existing imports don't change", async () => {
+		const root = await setup({
+			"node_modules/icons/package.json": `{ "name": "icons", "arcmoon": { "dir": "svg" } }`,
+			"node_modules/icons/home.arcm": `[i]direct[end]`,
+			"node_modules/icons/svg/home.arcm": `[i]mapped[end]`
+		});
+		expect(await graph(root, "icons/home.arcm")).toBe("node_modules/icons/home.arcm");
+	});
+
+	it("ignores packages without the field, and paths that climb out of the package", async () => {
+		const root = await setup({
+			"node_modules/plain/package.json": `{ "name": "plain" }`,
+			"node_modules/plain/svg/home.arcm": `[i]x[end]`,
+			"node_modules/icons/package.json": `{ "name": "icons", "arcmoon": { "dir": "svg" } }`,
+			"node_modules/icons/svg/a.arcm": `[i]x[end]`,
+			"node_modules/secret.arcm": `[i]secret[end]`
+		});
+		await expect(graph(root, "plain/home.arcm")).rejects.toThrow(/can't read/);
+		await expect(graph(root, "icons/../../secret.arcm")).rejects.toThrow(/can't read/);
+	});
+});

@@ -1,27 +1,46 @@
-export function lockScroll(locked = true) {
-  if (typeof document === "undefined") return () => {};
+// ###################
+// lockScroll(locked = true) -> unlock
+// Stops the page from scrolling. Locks are counted: the page scrolls again only when every lock is
+// released, in any order (two modals open at once). lockScroll(false) releases all of them.
+// ###################
+let locks = 0;
+let saved = null;
+let epoch = 0; // lockScroll(false) starts a new one: an unlock from an older one does nothing
 
-  const body = document.body;
-  const docEl = document.documentElement;
+const release = () => {
+  if (!saved) return;
+  document.body.style.overflow = saved.overflow;
+  document.body.style.paddingRight = saved.padding;
+  saved = null;
+};
+
+export function lockScroll(locked = true) {
+  if (typeof document === "undefined" || !document.body) return () => {};
 
   if (!locked) {
-    body.style.overflow = "";
-    body.style.paddingRight = "";
+    epoch++;
+    locks = 0;
+    release();
     return () => {};
   }
 
-  const prevOverflow = body.style.overflow;
-  const prevPadding = body.style.paddingRight;
-  const scrollbarWidth = window.innerWidth - docEl.clientWidth;
-
-  body.style.overflow = "hidden";
-  if (scrollbarWidth > 0) {
-    body.style.paddingRight = `${scrollbarWidth}px`;
+  if (locks === 0) {
+    const body = document.body;
+    const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+    saved = { overflow: body.style.overflow, padding: body.style.paddingRight };
+    body.style.overflow = "hidden";
+    if (scrollbarWidth > 0) body.style.paddingRight = `${scrollbarWidth}px`;
   }
+  locks++;
 
-  // Returns an unlock function
+  const mine = epoch;
+  let released = false;
   return () => {
-    body.style.overflow = prevOverflow;
-    body.style.paddingRight = prevPadding;
+    if (released) return;
+    released = true;
+    // lockScroll(false) already cleared everything, and a lock made after it is not ours to release
+    if (mine !== epoch || locks === 0) return;
+    locks--;
+    if (locks === 0) release();
   };
 }

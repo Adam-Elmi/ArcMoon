@@ -1,9 +1,12 @@
 // ###################
-// 1.1 warnings and fixes (ArcMoon.md §16): each test fails without its fix
+// 1.1 warnings and fixes (ArcMoon-history.md §16): each test fails without its fix
 // ###################
 
 import { describe, it, expect } from "vitest";
 import { fileURLToPath } from "node:url";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import ArcMoon from "../node/compiler.js";
 
 const FIXTURES = fileURLToPath(new URL("./fixtures", import.meta.url));
@@ -110,5 +113,23 @@ describe("13: non-ASCII text without <meta charset>", () => {
 		expect(await warned(`[p = title: "é"]x[end]`)).toHaveLength(1);
 		expect(await warned(`[head][meta = charset: "utf-8" !][end][p]× é[end]`)).toEqual([]);
 		expect(await warned(`[p]Salaan[end]`)).toEqual([]);
+	});
+});
+
+describe("B46: two files with a live value at the same line and column", () => {
+	it("each file keeps its own value: an event stays an event, an attribute stays an attribute", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "arcmoon-b46-"));
+		try {
+			// both live values start at line 5, column 21
+			await writeFile(join(dir, "A.arcm"), `runtime \${ import { signal } from "arcmoon/reactive"; const a = signal(1); }$\n\n\n\n[button = onclick:  runtime \${ () => a(a() + 1) }$]A[end]`);
+			await writeFile(join(dir, "B.arcm"), `runtime \${ import { signal } from "arcmoon/reactive"; const b = signal(1); }$\n\n\n\n[aside = data-open: runtime \${ b() !== null }$]B[end]`);
+			const html = await new ArcMoon({ src: `[import = A: "./A.arcm" !][import = B: "./B.arcm" !][A !][B !]`, cwd: dir }).compile();
+			const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)[1];
+			expect(script).not.toMatch(/addEventListener\("click",\s*\w+\(\)\s*!==\s*null/);
+			expect(script).toMatch(/addEventListener\("click",\(\(\)=>\w+\(\w+\(\)\+1\)\)\)/);
+			expect(script).toMatch(/\w+\(\)!==null\)\}\)\)/); // B's value runs in an effect that sets the attribute
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });

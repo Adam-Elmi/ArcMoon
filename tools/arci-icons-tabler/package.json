@@ -3,6 +3,9 @@
 	"version": "1.0.0",
 	"description": "Prebuilt Tabler icon components for ArcMoon",
 	"type": "module",
+	"arcmoon": {
+		"dir": "icons"
+	},
 	"files": [
 		"icons",
 		"LICENSE",

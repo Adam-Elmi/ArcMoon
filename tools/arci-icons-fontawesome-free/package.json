@@ -3,6 +3,9 @@
 	"version": "1.0.0",
 	"description": "Prebuilt Font Awesome Free solid icon components for ArcMoon",
 	"type": "module",
+	"arcmoon": {
+		"dir": "icons"
+	},
 	"files": [
 		"icons",
 		"LICENSE.txt",

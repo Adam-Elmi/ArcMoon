@@ -6,6 +6,13 @@ const resolveEl = (target) => {
 };
 
 // ###################
+// A canvas bigger than this goes blank in browsers (and a huge one needs gigabytes of memory),
+// so a big element at a high pixel ratio is drawn with fewer pixels
+// ###################
+const MAX_SIDE = 16384;
+const MAX_AREA = 268435456;
+
+// ###################
 // fitCanvas(target, draw?, options?) -> { ctx, refit, dispose }
 // ###################
 export function fitCanvas(target, draw, options = {}) {
@@ -28,9 +35,11 @@ export function fitCanvas(target, draw, options = {}) {
 		const height = Math.round(rect.height);
 		if (width === 0 || height === 0) return;
 
-		const dpr = window.devicePixelRatio || 1;
-		const pw = Math.round(width * dpr);
-		const ph = Math.round(height * dpr);
+		let dpr = window.devicePixelRatio || 1;
+		const scale = Math.min(1, MAX_SIDE / (width * dpr), MAX_SIDE / (height * dpr), Math.sqrt(MAX_AREA / (width * dpr * height * dpr)));
+		if (scale < 1) dpr *= scale; // draw() gets the pixel ratio actually used
+		const pw = Math.min(MAX_SIDE, Math.floor(width * dpr + 1e-6));
+		const ph = Math.min(MAX_SIDE, Math.floor(height * dpr + 1e-6));
 
 		// Assigning width/height clears the canvas
 		if (canvas.width !== pw || canvas.height !== ph) {
@@ -46,7 +55,9 @@ export function fitCanvas(target, draw, options = {}) {
 	// ###################
 	const watchDpr = () => {
 		if (!window.matchMedia) return;
-		dprQuery = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+		const query = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+		if (typeof query?.addEventListener !== "function") return; // older Safari: no pixel-ratio watching
+		dprQuery = query;
 		dprQuery.addEventListener("change", onDprChange, { once: true });
 	};
 	const onDprChange = () => {

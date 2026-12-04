@@ -6,6 +6,9 @@
 	"bin": {
 		"arci": "cli.js"
 	},
+	"arcmoon": {
+		"dir": "icons"
+	},
 	"files": [
 		"cli.js",
 		"index.js",

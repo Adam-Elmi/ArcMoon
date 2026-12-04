@@ -1,6 +1,7 @@
 // onFrame(cb, options) -> dispose
 // cb({ time, dt, frame }): dt and time are in seconds; dt is clamped to options.maxDelta
 export function onFrame(cb, options = {}) {
+	if (typeof cb !== "function") throw new TypeError(`onFrame expected a function, got ${typeof cb}`);
 	if (typeof window === "undefined" || !window.requestAnimationFrame) return () => {};
 
 	const { maxDelta = 0.1 } = options;

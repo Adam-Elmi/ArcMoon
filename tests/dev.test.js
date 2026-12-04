@@ -3,14 +3,16 @@
 // ###################
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import http from "node:http";
 import net from "node:net";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createDevServer } from "../cli/helpers/devserver.js";
+import { createDevServer, reloadClient } from "../cli/helpers/devserver.js";
+import { JSDOM } from "jsdom";
 import { parseDevArgs, resolveHost, networkUrls } from "../cli/commands/dev.js";
 
 let root;
@@ -118,6 +120,154 @@ describe("dev server", () => {
 		expect(html).toContain("after nested-after");
 	});
 
+	it("a page that doesn't exist yet stays connected, so creating it reloads the tab", async () => {
+		const missing = await get("/about");
+		expect(missing.status).toBe(404);
+		expect(missing.headers.get("content-type")).toMatch(/text\/html/);
+		const html = await missing.text();
+		expect(html).toContain("/__arcmoon/reload");
+		expect(html).toContain("<code>/about</code>");
+		const odd = await (await get("/x%3Cb%3E")).text();
+		expect(odd).toContain("<code>/x%3Cb%3E</code>");
+		expect(odd).not.toContain("<b>");
+		expect((await get("/missing.html")).status).toBe(404);
+		expect(await (await get("/missing.png")).text()).toBe("Not found"); // files stay plain
+		expect(await rawStatus("/..%2f..%2fetc/passwd")).toBe(403);
+	});
+
+	describe("error page", () => {
+		const page = async () => {
+			const res = await get("/");
+			return { status: res.status, html: await res.text() };
+		};
+		const clean = (html) => html.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+		it("syntax error: kind, message, file:line:column, and the source lines with a ^", async () => {
+			await writeFile(join(root, "index.arcm"), `[div]\n[p]<b>x`);
+			const { status, html } = await page();
+			expect(status).toBe(500);
+			expect(html).toContain("SYNTAX ERROR");
+			expect(html).toContain("[p] opened at 2:1 is missing [end]");
+			expect(html).toMatch(/<p class="where">[^<]*index\.arcm:2:8<\/p>/);
+			const frame = clean(html.match(/<pre class="frame">([\s\S]*?)<\/pre>/)[1]);
+			expect(frame).toContain("> 2 | [p]<b>x");
+			expect(frame).toMatch(/\^/);
+			expect(html).not.toContain("<b>x"); // the source line is escaped
+			expect(html).toContain("&lt;b&gt;x");
+		});
+
+		it("import error", async () => {
+			await writeFile(join(root, "index.arcm"), `[import = A: "./nope.arcm" !][A!]`);
+			const { status, html } = await page();
+			expect(status).toBe(500);
+			expect(html).toContain("IMPORT ERROR");
+			expect(html).toContain("nope.arcm");
+			expect(html).toContain('class="frame"');
+		});
+
+		it("untrusted template: the report and the trust command, and no frame", async () => {
+			await mkdir(join(root, "node_modules/fancy"), { recursive: true });
+			await writeFile(join(root, "node_modules/fancy/package.json"), `{ "name": "fancy", "arcmoon": true }`);
+			await writeFile(join(root, "node_modules/fancy/B.arcm"), `\${ import { readFile } from "node:fs/promises"; }$[button]ok[end]`);
+			await writeFile(join(root, "index.arcm"), `[import = B: "fancy/B.arcm" !][B!]`);
+			const { status, html } = await page();
+			expect(status).toBe(500);
+			expect(html).toContain("TEMPLATE NOT TRUSTED");
+			expect(clean(html)).toContain('Template "fancy" is not trusted');
+			expect(html).toContain("node:fs (read)");
+			expect(clean(html)).toContain('arcmoon trust fancy');
+			expect(html).not.toContain('class="frame"');
+		});
+
+		it("a served page carries the runtime overlay, and the error page's own copy is harmless", async () => {
+			await writeFile(join(root, "index.arcm"), `[p]ok[end]`);
+			const html = await (await get("/")).text();
+			expect(html).toContain("__arcmoonOverlay");
+			expect(html).toContain("/__arcmoon/reload");
+		});
+
+		describe("colored frame (arcmoon-highlight in the project)", () => {
+			const colored = async (files) => {
+				await writeFile(join(root, "index.arcm"), `[div]\n[p]<b>x`);
+				await server.invalidate();
+				return page();
+			};
+			const fake = async (body) => {
+				await mkdir(join(root, "node_modules/arcmoon-highlight"), { recursive: true });
+				await writeFile(join(root, "node_modules/arcmoon-highlight/package.json"), JSON.stringify({ name: "arcmoon-highlight", type: "module", exports: "./index.js" }));
+				await writeFile(join(root, "node_modules/arcmoon-highlight/index.js"), body);
+			};
+			// the highlighter is looked for when the first error needs it, so each test starts a fresh server
+			const fresh = async () => {
+				await server.close();
+				server = createDevServer({ root, port: 0, host: "127.0.0.1" });
+				base = `http://127.0.0.1:${(await server.listen()).port}`;
+			};
+
+			it("without the package the plain frame is used", async () => {
+				const { html } = await colored();
+				expect(html).toContain('<pre class="frame">');
+				expect(html).not.toContain("<span style=");
+			});
+
+			it("with it, the frame has the colors from the highlighter, and the ^ is still there", async () => {
+				await fake(`export const staticHighlight = (t) => t.replace(/</g, "&lt;").replace(/\\[(\\w+)\\]/g, (_m, w) => '[<span style="color:#4ec9b0">' + w + '</span>]');`);
+				await fresh();
+				const { status, html } = await colored();
+				expect(status).toBe(500);
+				const frame = html.match(/<pre class="frame">([\s\S]*?)<\/pre>/)[1];
+				expect(frame).toContain('[<span style="color:#4ec9b0">p</span>]&lt;b&gt;x');
+				expect(frame).toMatch(/\^/);
+				expect(frame).toMatch(/^  1 \| /m);
+			});
+
+			it("a highlighter that returns markup, throws, or isn't a function can't break or hurt the page", async () => {
+				await fake(`export const staticHighlight = () => '<div>\\n<img src=x onerror="window.hacked=1"><script>1</script>';`);
+				await fresh();
+				const evil = (await colored()).html;
+				const evilFrame = evil.match(/<pre class="frame">([\s\S]*?)<\/pre>/)[1];
+				expect(evilFrame).not.toMatch(/<img|<script/);
+				expect(evilFrame).toContain("&lt;img src=x");
+				expect(evil).toContain("SYNTAX ERROR");
+
+				await fake(`export const staticHighlight = () => { throw new Error("broken"); };`);
+				await fresh();
+				const thrown = await colored();
+				expect(thrown.status).toBe(500);
+				expect(thrown.html).toContain("[p] opened at 2:1 is missing [end]");
+				expect(thrown.html).toContain('<pre class="frame">'); // the plain frame
+
+				await fake(`export const staticHighlight = "not a function";`);
+				await fresh();
+				expect((await colored()).html).toContain('<pre class="frame">');
+			});
+
+			const real = join(import.meta.dirname, "../tools/highlight");
+			it.skipIf(!existsSync(join(real, "dist/index.js")))("with the real arcmoon-highlight", async () => {
+				await mkdir(join(root, "node_modules"), { recursive: true });
+				await symlink(real, join(root, "node_modules/arcmoon-highlight"), "dir");
+				await fresh();
+				const { html } = await colored();
+				const frame = html.match(/<pre class="frame">([\s\S]*?)<\/pre>/)[1];
+				expect(frame).toMatch(/<span style="color:#[0-9a-f]{6}/i);
+				expect(frame).toContain("&lt;b&gt;x");
+				expect(frame).not.toContain("<b>");
+				expect(frame).toMatch(/\^/);
+				expect((frame.match(/<span/g) ?? []).length).toBe((frame.match(/<\/span>/g) ?? []).length);
+			});
+		});
+
+		it("a plain error keeps working and a fix clears the page", async () => {
+			await writeFile(join(root, "index.arcm"), buildTime('throw new Error("bad");'));
+			expect((await page()).html).toContain("COMPILER ERROR");
+			await writeFile(join(root, "index.arcm"), `[p]ok[end]`);
+			await server.invalidate();
+			const fixed = await page();
+			expect(fixed.status).toBe(200);
+			expect(fixed.html).not.toContain("COMPILER ERROR");
+		});
+	});
+
 	it("does not crash on compile errors and reloads after a fix", async () => {
 		await writeFile(join(root, "index.arcm"), buildTime('throw new Error("bad <page>");'));
 		const error = await get("/");
@@ -211,6 +361,61 @@ const lanUrls = networkUrls((() => {
 		const message = await Promise.race([reader.read(), new Promise((resolve) => setTimeout(() => resolve({ value: new TextEncoder().encode("timeout") }), 500))]);
 		expect(new TextDecoder().decode(message.value)).toContain("data: reload");
 		controller.abort();
+	});
+
+	it("names its version when a tab connects, and the version changes after a change", async () => {
+		const hello = async () => {
+			const controller = new AbortController();
+			const res = await fetch(`${base}/__arcmoon/reload`, { signal: controller.signal });
+			const text = new TextDecoder().decode((await res.body.getReader().read()).value);
+			controller.abort();
+			return /event: hello\ndata: (\S+)\n/.exec(text)?.[1];
+		};
+		const first = await hello();
+		expect(first).toMatch(/^\d+:0$/);
+		expect(await hello()).toBe(first); // nothing changed: same version
+		await server.invalidate();
+		const after = await hello();
+		expect(after).toMatch(/^\d+:1$/);
+	});
+
+	describe("the reload script in the page", () => {
+		// a fake EventSource the test drives like the browser would
+		const start = () => {
+			const dom = new JSDOM("<!doctype html><body></body>", { runScripts: "outside-only" });
+			const w = dom.window;
+			const source = { listeners: {} };
+			let reloads = 0;
+			w.EventSource = function (url) { source.url = url; source.es = this; this.addEventListener = (n, f) => (source.listeners[n] = f); };
+			w.__reload = () => reloads++;
+			w.eval(reloadClient.replace(/location\.reload\(\)/g, "window.__reload()"));
+			return { source, reloads: () => reloads, hello: (v) => source.listeners.hello({ data: v }), message: () => source.es.onmessage({}) };
+		};
+
+		it("connects to the reload stream and reloads on a change", () => {
+			const t = start();
+			expect(t.source.url).toBe("/__arcmoon/reload");
+			t.hello("1:0");
+			expect(t.reloads()).toBe(0);
+			t.message();
+			expect(t.reloads()).toBe(1);
+		});
+
+		it("reloads when it reconnects to a different version (a change was missed), not to the same one", () => {
+			const t = start();
+			t.hello("100:3");
+			t.hello("100:3"); // reconnected, nothing changed
+			expect(t.reloads()).toBe(0);
+			t.hello("100:4"); // reconnected, something changed meanwhile
+			expect(t.reloads()).toBe(1);
+		});
+
+		it("reloads when the server was restarted", () => {
+			const t = start();
+			t.hello("100:0");
+			t.hello("200:0");
+			expect(t.reloads()).toBe(1);
+		});
 	});
 
 	it("coalesces rapid filesystem changes into one invalidation", async () => {
