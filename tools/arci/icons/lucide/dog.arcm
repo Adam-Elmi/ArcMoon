@@ -1,4 +1,4 @@
-${ const { width = "24", height = "24" } = ArcMoon.props(); }$[svg = "class": "lucide lucide-dog", "xmlns": "http://www.w3.org/2000/svg", "width": ${ width }$, "height": ${ height }$, "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round"]
+${ const { width = "24", height = "24" } = ArcMoon.props(); }$[svg = "class": "lucide lucide-dog", "xmlns": "http://www.w3.org/2000/svg", "width": ${ width }$, "height": ${ height }$, "viewBox": "0 0 24 24", "fill": "none", "stroke": "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round"]${ ({ raw: "<!-- @license lucide-static v1.82.0 - ISC -->" }) }$
   [path = "d": "M11.25 16.25h1.5L12 17z" !]
   [path = "d": "M16 14v.5" !]
   [path = "d": "M4.42 11.247A13.152 13.152 0 0 0 4 14.556C4 18.728 7.582 21 12 21s8-2.272 8-6.444a11.702 11.702 0 0 0-.493-3.309" !]

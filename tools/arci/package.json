@@ -1,6 +1,6 @@
 {
 	"name": "@adam-elmi/arci",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Build reusable ArcMoon icon components from installed SVG icon packages",
 	"type": "module",
 	"bin": {

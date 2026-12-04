@@ -46,6 +46,26 @@ Each icon component renders an SVG element. Pass ArcMoon props directly to that 
 [end]
 ```
 
+## In the browser build
+
+Using ArcMoon in a web page (`new ArcMoon({ ... })`)? Fetch the icons you use and pass them in `files`:
+
+```js
+const icon = await (await fetch(
+	"https://cdn.jsdelivr.net/npm/@adam-elmi/arci@1.1.0/icons/lucide/arrow-left.arcm"
+)).text();
+
+new ArcMoon({
+	src: `[import = ArrowLeft: "@adam-elmi/arci/lucide/arrow-left.arcm" !][ArrowLeft !]`,
+	files: {
+		"node_modules/@adam-elmi/arci/package.json": `{ "arcmoon": { "dir": "icons" } }`,
+		"node_modules/@adam-elmi/arci/icons/lucide/arrow-left.arcm": icon
+	}
+});
+```
+
+Or host the files yourself and set `baseUrl: "https://your-site.com/"`. ArcMoon then fetches `https://your-site.com/node_modules/@adam-elmi/arci/icons/lucide/arrow-left.arcm`. Import with the full path `@adam-elmi/arci/icons/lucide/arrow-left.arcm`.
+
 ## Convert another icon package
 
 Install an npm package that contains SVG files, then build its icons:
@@ -80,8 +100,8 @@ npm install arci-icons-fontawesome-free
 ```
 
 ```ini
-[import = OutlineHome: "arci-icons-tabler/icons/outline/home.arcm" !]
-[import = House: "arci-icons-fontawesome-free/icons/house.arcm" !]
+[import = OutlineHome: "arci-icons-tabler/outline/home.arcm" !]
+[import = House: "arci-icons-fontawesome-free/house.arcm" !]
 ```
 
 **Licenses:** 
