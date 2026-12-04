@@ -101,3 +101,26 @@ describe("browser compile", () => {
 		await expect(compile(request)).rejects.toThrow(message);
 	});
 });
+
+describe("browser host: packages with an arcmoon field", () => {
+	it("imports without the folder when package.json is in files", async () => {
+		const { createHost } = await import("../browser/host.js");
+		const host = createHost({
+			files: {
+				"node_modules/icons/package.json": `{ "arcmoon": { "dir": "svg" } }`,
+				"node_modules/icons/svg/home.arcm": "[i]x[end]",
+				"node_modules/@me/ui/package.json": `{ "arcmoon": true }`,
+				"node_modules/@me/ui/Button.arcm": "[b]x[end]",
+				"node_modules/plain/package.json": `{}`,
+				"node_modules/plain/svg/a.arcm": "[i]x[end]",
+				"node_modules/icons/a.arcm": "[i]direct[end]",
+				"node_modules/icons/svg/a.arcm": "[i]mapped[end]"
+			}
+		});
+		expect(host.resolve("icons/home.arcm", "/page.arcm")).toBe("/node_modules/icons/svg/home.arcm");
+		expect(host.resolve("@me/ui/Button.arcm", "/page.arcm")).toBe("/node_modules/@me/ui/Button.arcm");
+		expect(host.resolve("icons/a.arcm", "/page.arcm")).toBe("/node_modules/icons/a.arcm");
+		expect(host.resolve("plain/a.arcm", "/page.arcm")).toBe("/node_modules/plain/a.arcm");
+		expect(host.resolve("icons/../../x.arcm", "/page.arcm")).toBe("/x.arcm");
+	});
+});
