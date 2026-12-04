@@ -43,6 +43,9 @@ const parseSvg = (source, filename) => {
 	if (parseError) throw new Error(`${filename}: ${parseError.message}`);
 	const roots = document.children.filter((node) => node.type === "element");
 	if (roots.length !== 1 || roots[0].name !== "svg") throw new Error(`${filename}: expected one <svg> root element`);
+	// A comment outside <svg> (like Lucide's "@license ... ISC") is the icon's license notice: keep it, as the first child of <svg>
+	const outside = document.children.filter((node) => node.type === "comment");
+	roots[0].children.unshift(...outside);
 	return roots[0];
 };
 
