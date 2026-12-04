@@ -20,16 +20,25 @@ const both = async (code, files) => {
 	return { node: await inNode(src), browser: await inBrowser(src, files) };
 };
 
+const onWindows = process.platform === "win32";
+
+// The browser build always has posix paths. Node's own `path` is win32 on Windows, so there it is only
+// compared through path.posix; the rest is checked against the fixed answer.
+const same = async (code, expected) => {
+	const { node, browser } = await both(code);
+	if (expected !== undefined) expect(browser).toBe(expected);
+	if (!onWindows || expected === undefined) expect(browser).toBe(node);
+};
+
 describe("path", () => {
-	it.each([
-		["the module is the posix path", `import path from "path"; const out = [path.posix === path, path.posix.posix === path.posix, typeof path.win32].join();`],
-		["separators", `import path from "node:path"; const out = [path.sep, path.delimiter, path.posix.sep, path.win32.sep, path.win32.delimiter].join(" ");`],
-		["named imports", `import { join, resolve, basename, extname, dirname, relative, normalize, isAbsolute, parse, format } from "node:path"; const out = [join("/a", "../b", "c.txt"), basename("/x/y.md", ".md"), extname("a/b.js"), dirname("/a/b/c"), relative("/a/b", "/a/c"), normalize("/a//b/./c/.."), isAbsolute("/x"), JSON.stringify(parse("/h/u/f.txt")), format({ dir: "/d", base: "f.x" })].join("|");`],
-		["an object that points to itself can't be turned into JSON, in both", `import path from "path"; const out = JSON.stringify(path).length;`]
-	])("%s: the same in Node and in the browser build", async (_, code) => {
-		const { node, browser } = await both(code);
-		if (/circular/i.test(node)) expect(browser).toMatch(/circular/i);
-		else expect(browser).toBe(node);
+	it("the module is the posix path", () => same(`import path from "path"; const out = [path.posix === path, path.posix.posix === path.posix, typeof path.win32].join();`, "true,true,object"));
+	it("separators", () => same(`import path from "node:path"; const out = [path.sep, path.delimiter, path.posix.sep, path.win32.sep, path.win32.delimiter].join(" ");`, "/ : / \\ ;"));
+	it("named functions, through path.posix: the same in Node and in the browser build", () =>
+		same(`import { posix } from "node:path"; const { join, resolve, basename, extname, dirname, relative, normalize, isAbsolute, parse, format } = posix; const out = [join("/a", "../b", "c.txt"), basename("/x/y.md", ".md"), extname("a/b.js"), dirname("/a/b/c"), relative("/a/b", "/a/c"), normalize("/a//b/./c/.."), isAbsolute("/x"), JSON.stringify(parse("/h/u/f.txt")), format({ dir: "/d", base: "f.x" })].join("|");`));
+	it("an object that points to itself can't be turned into JSON, in both", async () => {
+		const { node, browser } = await both(`import path from "path"; const out = JSON.stringify(path).length;`);
+		expect(node).toMatch(/circular/i);
+		expect(browser).toMatch(/circular/i);
 	});
 
 	it("path.win32 has the Windows separators; its functions say they aren't available", async () => {
@@ -67,14 +76,11 @@ describe("fs", () => {
 });
 
 describe("url", () => {
-	it.each([
-		["fileURLToPath decodes", `import { fileURLToPath } from "url"; const out = fileURLToPath("file:///a%20b/c%23d");`],
-		["pathToFileURL encodes", `import { pathToFileURL } from "url"; const out = pathToFileURL("/a b/c#d?e").href;`],
-		["URL and URLSearchParams", `import { URL as U, URLSearchParams as S } from "node:url"; const out = [new U("https://x.test/p?q=1").searchParams.get("q"), new S({ a: "1" }).toString()].join();`]
-	])("%s: the same in Node and in the browser build", async (_, code) => {
-		const { node, browser } = await both(code);
-		expect(browser).toBe(node);
-	});
+	// Node on Windows wants a drive letter in a file URL, so there only the browser answer is checked
+	it("fileURLToPath decodes", () => same(`import { fileURLToPath } from "url"; const out = fileURLToPath("file:///a%20b/c%23d");`, "/a b/c#d"));
+	it("pathToFileURL encodes", () => same(`import { pathToFileURL } from "url"; const out = pathToFileURL("/a b/c#d?e").href;`, "file:///a%20b/c%23d%3Fe"));
+	it("URL and URLSearchParams: the same in Node and in the browser build", () =>
+		same(`import { URL as U, URLSearchParams as S } from "node:url"; const out = [new U("https://x.test/p?q=1").searchParams.get("q"), new S({ a: "1" }).toString()].join();`, "1,a=1"));
 
 	it("a URL that isn't a file URL is refused, as in Node", async () => {
 		const { node, browser } = await both(`import { fileURLToPath } from "url"; let out; try { fileURLToPath("https://example.com/x"); } catch (e) { out = e.constructor.name + ": " + e.message; }`);

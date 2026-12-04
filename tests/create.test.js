@@ -81,7 +81,7 @@ describe("createProject: with flags, no questions", () => {
 		expect(result.files).toContain("pages/about.arcm");
 		expect(JSON.parse(await readFile(join(dir, "demo/package.json"), "utf8")).name).toBe("demo");
 		expect(await readFile(join(dir, "demo/arcmoon.config.js"), "utf8")).toContain(`site: "https://demo.test"`);
-		const out = log.printed.join("\n");
+		const out = log.printed.join("\n").replaceAll("\\", "/"); // a Windows path has \
 		expect(out).toContain("+ demo/pages/index.arcm");
 		expect(out).toContain("✓ Created demo (site template, 8 files)");
 		expect(out).toMatch(/Next:\n {2}cd demo\n {2}npm install {3}\(not needed if arcmoon is installed globally\)\n {2}npm run dev/);

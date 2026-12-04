@@ -351,7 +351,7 @@ describe("imports from npm packages with an arcmoon field", () => {
 	const graph = async (root, path) => {
 		const { loadGraph } = await import("../node/compiler.js");
 		const g = await loadGraph({ src: `[import = X: "${path}" !][X!]`, cwd: root });
-		return [...g.modules.keys()].find((id) => id.includes("node_modules"))?.slice(root.length + 1);
+		return [...g.modules.keys()].find((id) => id.includes("node_modules"))?.slice(root.length + 1).replaceAll("\\", "/"); // a Windows path has \
 	};
 
 	it("imports without the folder when the package sets arcmoon.dir", async () => {
