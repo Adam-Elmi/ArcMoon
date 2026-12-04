@@ -1,0 +1,50 @@
+{
+	"name": "arcmoon-format",
+	"version": "0.1.0",
+	"description": "Formatter for ArcMoon (.arcm) files, like Prettier",
+	"keywords": [
+		"arcmoon",
+		"formatter",
+		"prettier",
+		"arcm"
+	],
+	"homepage": "https://github.com/Adam-Elmi/ArcMoon/tree/master/tools/format#readme",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/Adam-Elmi/ArcMoon.git",
+		"directory": "tools/format"
+	},
+	"bugs": {
+		"url": "https://github.com/Adam-Elmi/ArcMoon/issues"
+	},
+	"author": "Adam Elmi",
+	"license": "MIT",
+	"type": "module",
+	"bin": {
+		"arcmoon-format": "bin/arcmoon-format.js"
+	},
+	"exports": {
+		".": "./src/index.js",
+		"./node": "./src/node.js",
+		"./package.json": "./package.json"
+	},
+	"files": [
+		"bin",
+		"src",
+		"README.md",
+		"LICENSE"
+	],
+	"scripts": {
+		"test": "node --test \"tests/*.test.js\""
+	},
+	"dependencies": {
+		"arcmoon": "^1.2.0",
+		"prettier": "^3.9.9"
+	},
+	"engines": {
+		"node": ">=22.12"
+	},
+	"publishConfig": {
+		"access": "public"
+	}
+}
