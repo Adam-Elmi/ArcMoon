@@ -105,7 +105,7 @@ export class BuildWorker {
 	}
 
 	run(graph, options = {}) {
-		const { timeout = 5000, props = {}, removeComments = true, version, cwd } = options;
+		const { timeout = 5000, props = {}, removeComments = true, version, cwd, fetchCache, onFetchWarning, onFetchStats } = options;
 		const worker = this.#start();
 		const id = this.#next++;
 		let running = graph.entry;
@@ -125,6 +125,8 @@ export class BuildWorker {
 					running = m.running;
 					return;
 				}
+				if (m.fetchWarning !== undefined) return onFetchWarning?.(m.fetchWarning);
+				if (m.fetchStats) return onFetchStats?.(m.fetchStats);
 				done();
 				if (m.error) reject(revive(m.error));
 				else resolve(m.result);
@@ -154,7 +156,7 @@ export class BuildWorker {
 			}
 
 			try {
-				worker.postMessage({ id, graph, options: { props, removeComments, version, cwd } });
+				worker.postMessage({ id, graph, options: { props, removeComments, version, cwd, fetchCache } });
 			} catch (err) {
 				done();
 				reject(new EvaluatorError(`page props must be plain data (text, numbers, arrays, objects, Date, Map, Set): ${err.message}`, graph.entry));
