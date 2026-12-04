@@ -13,6 +13,9 @@ import { runAudit } from "./commands/audit.js";
 import { runTrust, runUntrust } from "./commands/trust.js";
 import { runRepl } from "./commands/repl.js";
 import { runDev } from "./commands/dev.js";
+import { runCheck } from "./commands/check.js";
+import { runSearch, runPackages } from "./commands/search.js";
+import { runCreate } from "./commands/create.js";
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -27,8 +30,12 @@ async function main() {
 	if (command === "dev") return runDev(args.slice(1));
 	if (command === "--lex") return printLex(args[1]);
 	if (command === "--parse") return printParse(args[1]);
+	if (command === "check") return runCheck(args.slice(1));
+	if (command === "create") return runCreate(args.slice(1));
+	if (command === "search") return runSearch(args.slice(1));
+	if (command === "packages") return runPackages(args.slice(1));
 	if (command === "audit") return runAudit(args[1]);
-	if (command === "trust") return runTrust(args[1]);
+	if (command === "trust") return runTrust(args.slice(1));
 	if (command === "untrust") return runUntrust(args.slice(1));
 	if (command === "repl") return runRepl();
 	getHelp();
