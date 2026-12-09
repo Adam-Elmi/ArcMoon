@@ -1,6 +1,6 @@
 {
 	"name": "arcmoon-format",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"description": "Formatter for ArcMoon (.arcm) files, like Prettier",
 	"keywords": [
 		"arcmoon",
@@ -24,18 +24,25 @@
 		"arcmoon-format": "bin/arcmoon-format.js"
 	},
 	"exports": {
-		".": "./src/index.js",
+		".": {
+			"browser": "./dist/browser.js",
+			"default": "./src/index.js"
+		},
 		"./node": "./src/node.js",
+		"./browser": "./dist/browser.js",
 		"./package.json": "./package.json"
 	},
 	"files": [
 		"bin",
 		"src",
+		"dist/browser.js",
 		"README.md",
 		"LICENSE"
 	],
 	"scripts": {
-		"test": "node --test \"tests/*.test.js\""
+		"test": "node --test \"tests/*.test.js\"",
+		"build": "node scripts/build.js",
+		"prepublishOnly": "npm test && npm run build"
 	},
 	"dependencies": {
 		"arcmoon": "^1.2.0",
@@ -46,5 +53,8 @@
 	},
 	"publishConfig": {
 		"access": "public"
+	},
+	"devDependencies": {
+		"esbuild": "^0.28.2"
 	}
 }
