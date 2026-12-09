@@ -52,7 +52,7 @@ Using ArcMoon in a web page (`new ArcMoon({ ... })`)? Fetch the icons you use an
 
 ```js
 const icon = await (await fetch(
-	"https://cdn.jsdelivr.net/npm/@adam-elmi/arci@1.1.0/icons/lucide/arrow-left.arcm"
+	"https://cdn.jsdelivr.net/npm/@adam-elmi/arci@1.1.1/icons/lucide/arrow-left.arcm"
 )).text();
 
 new ArcMoon({
