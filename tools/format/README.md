@@ -7,6 +7,16 @@ npm install --save-dev arcmoon-format
 npx arcmoon-format --write .
 ```
 
+## In code
+
+```js
+import { format } from "arcmoon-format";
+
+const text = await format(source, { tabWidth: 2 });
+```
+
+In a browser, `arcmoon-format` loads one file (`arcmoon-format/browser`, about 830 kB) that formats the markup and the JS and CSS blocks, like in Node.
+
 ## Commands
 
 ```sh
