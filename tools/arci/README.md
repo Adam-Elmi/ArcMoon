@@ -46,13 +46,25 @@ Each icon component renders an SVG element. Pass ArcMoon props directly to that 
 [end]
 ```
 
+A prop for something the icon already sets on its `<svg>` (like `stroke-width`, `stroke` or `fill`) is ignored, and the build warns. Use `css.*` instead: `[ArrowLeft = css.stroke-width: 1 !]`.
+
+## Convert one SVG
+
+```sh
+arci convert logo.svg
+```
+
+This writes `logo.arcm` next to the SVG. `--out FILE` writes somewhere else, and `--force` replaces a file that already exists. `arci convert - < logo.svg` reads SVG text from stdin and prints the `.arcm` text.
+
+From code: `import { svgToArcMoon } from "@adam-elmi/arci"`, then `svgToArcMoon(svgText)` returns the `.arcm` text.
+
 ## In the browser build
 
 Using ArcMoon in a web page (`new ArcMoon({ ... })`)? Fetch the icons you use and pass them in `files`:
 
 ```js
 const icon = await (await fetch(
-	"https://cdn.jsdelivr.net/npm/@adam-elmi/arci@1.1.1/icons/lucide/arrow-left.arcm"
+	"https://cdn.jsdelivr.net/npm/@adam-elmi/arci@1.2.0/icons/lucide/arrow-left.arcm"
 )).text();
 
 new ArcMoon({
