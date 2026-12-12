@@ -4,10 +4,10 @@ Arci turns SVG icon files into reusable ArcMoon components.
 
 ## Setup
 
-Install Arci in your project:
+Install Arci once, for the `arci` command:
 
 ```sh
-npm install --save-dev @adam-elmi/arci
+npm install -g @adam-elmi/arci
 ```
 
 Arci builds `.arcm` component files in `./arcmoon-icons`, so you can use those icons as ArcMoon components. Add this alias to the project's `arcmoon.config.js` so ArcMoon can find them:
@@ -24,7 +24,7 @@ Keep any other settings already in your config. ArcMoon reads this file from the
 
 ## Use Arci's built-in Lucide icons
 
-No config is needed. This package declares `"arcmoon": { "dir": "icons" }` in its `package.json`, so ArcMoon 1.2 and newer import the icons by the package name:
+These icons are files in the package, so install it in your project too (`npm install -D @adam-elmi/arci`). No config is needed. This package declares `"arcmoon": { "dir": "icons" }` in its `package.json`, so ArcMoon 1.2 and newer import the icons by the package name:
 
 ```ini
 [import = ArrowLeft: "@adam-elmi/arci/lucide/arrow-left.arcm" !]
@@ -84,7 +84,7 @@ Install an npm package that contains SVG files, then build its icons:
 
 ```sh
 npm install lucide-static
-npx arci build lucide-static
+arci build lucide-static
 ```
 
 Arci writes components to `./arcmoon-icons/lucide-static`. Import an icon using the `@icons` alias:
@@ -97,7 +97,7 @@ Arci writes components to `./arcmoon-icons/lucide-static`. Import an icon using 
 Arci automatically looks for SVGs in the package's `icons`, `svg`, or `svgs` folder. If they are somewhere else, pass that folder's path relative to the installed package:
 
 ```sh
-npx arci build @fortawesome/fontawesome-free --svg-dir svgs/solid
+arci build @fortawesome/fontawesome-free --svg-dir svgs/solid
 ```
 
 This converts only the SVGs in `node_modules/@fortawesome/fontawesome-free/svgs/solid`. You can also change the output folder with `--out DIR`.
