@@ -4,7 +4,7 @@
 	"description": "Convert HTML projects to ArcMoon while preserving existing assets",
 	"type": "module",
 	"bin": {
-		"arcmigrate": "./cli.js"
+		"arcmigrate": "cli.js"
 	},
 	"files": [
 		"cli.js",
