@@ -2,9 +2,16 @@
 	"name": "arci-icons-tabler",
 	"version": "1.1.0",
 	"description": "Prebuilt Tabler icon components for ArcMoon",
+	"keywords": [
+		"arcmoon",
+		"arcmoon-package",
+		"icons",
+		"tabler"
+	],
 	"type": "module",
 	"arcmoon": {
-		"dir": "icons"
+		"dir": "icons",
+		"category": "Icons"
 	},
 	"files": [
 		"icons",
