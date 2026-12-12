@@ -190,3 +190,21 @@ export async function buildIcons({ packageName, cwd = process.cwd(), outDir = ".
 		first: outputs[0] ? { ...outputs[0], importPath: `${alias}/${packageSlug}/${outputs[0].relativeArcm.split(path.sep).join("/")}` } : null
 	};
 }
+
+// One SVG file to one .arcm file. The component name comes from the file name, like "arci build".
+export async function convertSvgFile({ input, out, cwd = process.cwd(), force = false }) {
+	if (!input) throw new Error("Missing SVG file");
+	const from = path.resolve(cwd, input);
+	const info = await stat(from).catch((error) => {
+		if (error.code === "ENOENT") throw new Error(`File not found: ${input}`);
+		throw error;
+	});
+	if (info.isDirectory()) throw new Error(`${input} is a folder. To convert a package of icons, use: arci build <npm-package>`);
+	const to = path.resolve(cwd, out ?? (/\.svg$/i.test(from) ? from.replace(/\.svg$/i, ".arcm") : `${from}.arcm`));
+	if (to === from) throw new Error("The output file would replace the SVG itself");
+	if (!force && (await stat(to).then(() => true, () => false))) throw new Error(`File already exists: ${path.relative(cwd, to) || to}. Use --force to replace it.`);
+	const contents = svgToArcMoon(await readFile(from, "utf8"), { filename: input });
+	await mkdir(path.dirname(to), { recursive: true });
+	await writeFile(to, contents);
+	return { from, to, name: componentName(path.basename(from)), contents };
+}
