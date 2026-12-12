@@ -1,6 +1,6 @@
 {
 	"name": "arcmigrate",
-	"version": "1.0.0",
+	"version": "2.0.0",
 	"description": "Convert HTML projects to ArcMoon while preserving existing assets",
 	"type": "module",
 	"bin": {
@@ -17,5 +17,8 @@
 	"engines": {
 		"node": ">=22.12"
 	},
-	"license": "MIT"
+	"license": "MIT",
+	"scripts": {
+		"test": "node --test \"tests/*.test.js\""
+	}
 }
