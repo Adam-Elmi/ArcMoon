@@ -2,9 +2,16 @@
 	"name": "arci-icons-fontawesome-free",
 	"version": "1.1.0",
 	"description": "Prebuilt Font Awesome Free solid icon components for ArcMoon",
+	"keywords": [
+		"arcmoon",
+		"arcmoon-package",
+		"icons",
+		"font-awesome"
+	],
 	"type": "module",
 	"arcmoon": {
-		"dir": "icons"
+		"dir": "icons",
+		"category": "Icons"
 	},
 	"files": [
 		"icons",
