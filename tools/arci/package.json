@@ -2,12 +2,20 @@
 	"name": "@adam-elmi/arci",
 	"version": "1.1.1",
 	"description": "Build reusable ArcMoon icon components from installed SVG icon packages",
+	"keywords": [
+		"arcmoon",
+		"arcmoon-package",
+		"icons",
+		"lucide",
+		"svg"
+	],
 	"type": "module",
 	"bin": {
 		"arci": "cli.js"
 	},
 	"arcmoon": {
-		"dir": "icons"
+		"dir": "icons",
+		"category": "Icons"
 	},
 	"files": [
 		"cli.js",
