@@ -1,6 +1,6 @@
 {
 	"name": "@adam-elmi/arci",
-	"version": "1.1.1",
+	"version": "1.2.0",
 	"description": "Build reusable ArcMoon icon components from installed SVG icon packages",
 	"keywords": [
 		"arcmoon",
@@ -10,6 +10,7 @@
 		"svg"
 	],
 	"type": "module",
+	"main": "index.js",
 	"bin": {
 		"arci": "cli.js"
 	},
@@ -25,6 +26,9 @@
 		"LICENSE-ARCI",
 		"icons"
 	],
+	"scripts": {
+		"test": "node --test \"tests/*.test.js\""
+	},
 	"dependencies": {
 		"saxes": "^6.0.0"
 	},
