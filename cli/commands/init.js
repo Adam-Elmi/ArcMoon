@@ -4,7 +4,9 @@
 
 import path from "node:path";
 import { isExist, createFile } from "../helpers/file.js";
+import pc from "picocolors";
 import { cliError } from "../helpers/errors.js";
+import { success } from "../helpers/report.js";
 import { CONFIG_FILE } from "../constants.js";
 
 const TEMPLATE = `// ###################
@@ -23,9 +25,9 @@ export default {
 export async function runInit() {
 	const file = path.join(process.cwd(), CONFIG_FILE);
 	try {
-		if (await isExist(file)) return console.log(`Config already exists: ${file}`);
+		if (await isExist(file)) return console.log(pc.yellow(`Config already exists: ${file}`));
 		await createFile(process.cwd(), CONFIG_FILE, TEMPLATE);
-		console.log(`✓ Created ${file}`);
+		success(`Created ${file}`);
 	} catch (err) {
 		cliError(`can't create ${CONFIG_FILE}: ${err.message}`);
 	}
