@@ -4,6 +4,7 @@
 
 import * as acorn from "acorn";
 import closest from "./suggest.js";
+import { uiOf, addClass } from "./ui.js";
 
 const ACORN = {
   ecmaVersion: "latest",
@@ -25,9 +26,9 @@ export class RuntimeError extends Error {
 }
 
 // ###################
-// arcmoon/reactive has only signal, computed and effect: anything else is an error at the import
+// arcmoon/reactive has only signal, computed, effect, mediaQuery and resource: anything else is an error at the import
 // ###################
-const REACTIVE = ["signal", "computed", "effect"];
+const REACTIVE = ["signal", "computed", "effect", "mediaQuery", "resource"];
 const checkReactive = (s, file, at) => {
   for (const sp of s.specifiers) {
     if (sp.type === "ImportNamespaceSpecifier") continue;
@@ -42,7 +43,7 @@ const checkReactive = (s, file, at) => {
         ? "arcmoon/reactive has no default export"
         : `"${name}" is not in arcmoon/reactive`;
     throw new RuntimeError(
-      `${what}; it has signal, computed and effect${best ? ` (did you mean "${best}"?)` : ""}`,
+      `${what}; it has ${REACTIVE.slice(0, -1).join(", ")} and ${REACTIVE.at(-1)}${best ? ` (did you mean "${best}"?)` : ""}`,
       file,
       at(sp.loc.start),
     );
@@ -78,6 +79,29 @@ const checkUtils = (s, file, at) => {
         : `"${name}" is not in arcmoon/utils`;
     throw new RuntimeError(
       `${what}; it has ${UTILS.join(", ")}${best ? ` (did you mean "${best}"?)` : ""}`,
+      file,
+      at(sp.loc.start),
+    );
+  }
+};
+
+// arcmoon/i18n: t, lang, setLang, languages
+const I18N = ["t", "lang", "setLang", "languages"];
+const checkI18n = (s, file, at) => {
+  for (const sp of s.specifiers) {
+    if (sp.type === "ImportNamespaceSpecifier") continue;
+    const name =
+      sp.type === "ImportDefaultSpecifier"
+        ? "default"
+        : (sp.imported.name ?? sp.imported.value);
+    if (I18N.includes(name)) continue;
+    const best = name === "default" ? null : closest(name, I18N);
+    const what =
+      name === "default"
+        ? "arcmoon/i18n has no default export"
+        : `"${name}" is not in arcmoon/i18n`;
+    throw new RuntimeError(
+      `${what}; it has ${I18N.slice(0, -1).join(", ")} and ${I18N.at(-1)}${best ? ` (did you mean "${best}"?)` : ""}`,
       file,
       at(sp.loc.start),
     );
@@ -980,6 +1004,8 @@ export default function prepareRuntime(result) {
             checkReactive(s, f.id, (loc) => at(b, loc));
           if (s.source.value === "arcmoon/utils")
             checkUtils(s, f.id, (loc) => at(b, loc));
+          if (s.source.value === "arcmoon/i18n")
+            checkI18n(s, f.id, (loc) => at(b, loc));
           edits.push(s);
         } else if (/^Export/.test(s.type)) {
           throw new RuntimeError(
@@ -1147,7 +1173,7 @@ export default function prepareRuntime(result) {
         e?.type !== "Identifier" ||
         !reactive.has(e.name) ||
         l.row?.has(e.name) ||
-        /^for "on/i.test(l.marker.where ?? "")
+        /^for "(on|@bind|@modal|@drop)/i.test(l.marker.where ?? "")
       )
         continue;
       warnings.push({
@@ -1212,8 +1238,24 @@ export default function prepareRuntime(result) {
       perUse.flatMap((u) => (u.module === f.id ? (u.live.get(l.key)?.targets ?? []) : []));
     const isEvent = (l) => {
       const t = targetsOf(l)[0];
-      return Boolean(t && !t.text && !t.each && /^on/i.test(t.attr ?? ""));
+      return Boolean(t && !t.text && !t.each && (/^on/i.test(t.attr ?? "") || ["copy", "autosize", "print", "drop"].includes(uiOf(t.attr)?.type)));
     };
+    // ###################
+    // The helpers of arcmoon/ui this file uses (event modifiers, class.name, @bind, @copy)
+    // ###################
+    const helperOf = { event: "on", visible: "visible", class: "cls", bind: "bind", copy: "copy", modal: "modal", autosize: "autosize", print: "print", drop: "drop", translate: "translate" };
+    const usedUi = new Set();
+    for (const l of lives) {
+      const first = targetsOf(l)[0];
+      for (const t of l.each ? (first?.inner ?? []) : [first]) {
+        const ui = uiOf(t?.attr);
+        if (ui && !ui.error) usedUi.add(helperOf[ui.type]);
+      }
+    }
+    // translate comes from arcmoon/i18n, the rest from arcmoon/ui
+    const usesTranslate = usedUi.delete("translate");
+    if (usedUi.size) lines.push(`import { ${[...usedUi].map((n) => `${n} as __${n}`).join(", ")} } from "arcmoon/ui";`);
+    if (usesTranslate) lines.push(`import { translate as __translate } from "arcmoon/i18n";`);
     if (lives.some((l) => !isEvent(l)))
       lines.push(
         `import { effect as __effect${lives.some((l) => l.each) ? ", each as __each" : ""} } from "arcmoon/reactive";`,
@@ -1241,6 +1283,34 @@ export default function prepareRuntime(result) {
           if (t.text) {
             h = `__in(${j}, (__node) => __effect(() => { ${names} __node.data = String((`;
             tail = `) ?? ""); }));`;
+          } else if (uiOf(t.attr)) {
+            const ui = uiOf(t.attr);
+            if (ui.type === "bind" || ui.type === "modal")
+              throw new RuntimeError(`@${ui.type} isn't supported inside a live [for-each] yet`, x.marker.source, x.marker.range.start);
+            if (ui.opts?.window)
+              throw new RuntimeError(`.window isn't supported inside a live [for-each] yet: a removed row would leave its listener behind`, x.marker.source, x.marker.range.start);
+            if (ui.type === "visible") {
+              h = `__in(${j}, (__el) => { __visible(__el, ${JSON.stringify(ui.opts)}, () => { ${names} return (`;
+              tail = `); }); });`;
+            } else if (ui.type === "class") {
+              h = `__in(${j}, (__el) => __effect(() => { ${names} __cls(__el, ${JSON.stringify(ui.name)}, (`;
+              tail = `)); }));`;
+            } else if (ui.type === "copy") {
+              h = `__in(${j}, (__el) => { __copy(__el, () => { ${names} return (`;
+              tail = `); }); });`;
+            } else if (ui.type === "autosize" || ui.type === "print") {
+              h = `__in(${j}, (__el) => { __${ui.type}(__el, (`;
+              tail = `)); });`;
+            } else if (ui.type === "drop") {
+              h = `__in(${j}, (__el) => { ${names} __drop(__el, (`;
+              tail = `)); });`;
+            } else if (ui.type === "translate") {
+              h = `__in(${j}, (__el) => __effect(() => { ${names} __translate(__el, ${JSON.stringify(ui.attr)}, (`;
+              tail = `)); }));`;
+            } else {
+              h = `__in(${j}, (__el) => { __on(__el, ${JSON.stringify(ui.event)}, ${JSON.stringify(ui.opts)}, () => { ${names} return (`;
+              tail = `); }); });`;
+            }
           } else if (/^on/i.test(t.attr)) {
             h = `__in(${j}, (__el) => { __el.addEventListener(${JSON.stringify(t.attr.slice(2).toLowerCase())}, function (__e) { ${names} return (`;
             tail = `).call(this, __e); }); });`;
@@ -1254,13 +1324,41 @@ export default function prepareRuntime(result) {
         continue;
       }
       let head;
-      if (first?.text)
+      let tail;
+      const ui = first?.text ? null : uiOf(first.attr);
+      if (ui) {
+        if (ui.type === "class") {
+          head = `__live(${l.index}, (__el) => __effect(() => { __cls(__el, ${JSON.stringify(ui.name)}, (`;
+          tail = `)); }));`;
+        } else if (ui.type === "bind") {
+          head = `__live(${l.index}, (__el) => { __bind(__el, (`;
+          tail = `), __effect, ${JSON.stringify(ui.opts)}); });`;
+        } else if (ui.type === "autosize" || ui.type === "print" || ui.type === "drop") {
+          head = `__live(${l.index}, (__el) => { __${ui.type}(__el, (`;
+          tail = `)); });`;
+        } else if (ui.type === "translate") {
+          head = `__live(${l.index}, (__el) => __effect(() => { __translate(__el, ${JSON.stringify(ui.attr)}, (`;
+          tail = `)); }));`;
+        } else if (ui.type === "modal") {
+          head = `__live(${l.index}, (__el) => { __modal(__el, (`;
+          tail = `), __effect); });`;
+        } else if (ui.type === "visible") {
+          head = `__live(${l.index}, (__el) => { __visible(__el, ${JSON.stringify(ui.opts)}, () => (`;
+          tail = `)); });`;
+        } else if (ui.type === "copy") {
+          head = `__live(${l.index}, (__el) => { __copy(__el, () => (`;
+          tail = `)); });`;
+        } else {
+          head = `__live(${l.index}, (__el) => { __on(__el, ${JSON.stringify(ui.event)}, ${JSON.stringify(ui.opts)}, () => (`;
+          tail = `)); });`;
+        }
+      } else if (first?.text)
         head = `__live(${l.index}, (__node) => __effect(() => { __node.data = String((`;
       else if (/^on/i.test(first.attr))
         head = `__live(${l.index}, (__el) => { __el.addEventListener(${JSON.stringify(first.attr.slice(2).toLowerCase())}, (`;
       else
         head = `__live(${l.index}, (__el) => __effect(() => { __setAttr(__el, ${JSON.stringify(first.attr)}, (`;
-      const tail = first?.text
+      tail ??= first?.text
         ? `) ?? ""); }));`
         : /^on/i.test(first.attr)
           ? `)); });`
@@ -1417,7 +1515,9 @@ export default function prepareRuntime(result) {
       "value" in sig ? sig.value : perUse[t.marker.use].values[sig.from];
     if (value === undefined || value === null) continue;
     if (t.text) t.text.value = String(value);
-    else if (!/^on/i.test(t.key)) t.element.properties[t.key] = value;
+    else if (uiOf(t.key)?.type === "class") {
+      if (value) addClass(t.element.properties, uiOf(t.key).name);
+    } else if (!/^on/i.test(t.key) && !uiOf(t.key)) t.element.properties[t.key] = value;
   }
 
   // ###################
@@ -1481,7 +1581,7 @@ export default function prepareRuntime(result) {
       return {
         target,
         fn:
-          target.attr && /^on/i.test(target.attr)
+          target.attr && (/^on/i.test(target.attr) || uiOf(target.attr))
             ? null
             : rowFunction(x, l.each.as, f.parsed.values, site.u),
       };
@@ -1544,7 +1644,9 @@ export default function prepareRuntime(result) {
     }
   }
 
-  if (!runs.length && !scripts.length)
+  // a page that translates loads arcmoon/i18n even when it has no runtime code of its own
+  const i18n = Boolean(result.i18n?.used);
+  if (!runs.length && !scripts.length && !i18n)
     return {
       hasCode: false,
       files: [],
@@ -1583,6 +1685,7 @@ export default function prepareRuntime(result) {
     const data = placeholder ? null : useData({ version, label });
     return [
       ...scriptSpecs.map((spec) => `import ${JSON.stringify(spec)};`),
+      ...(i18n ? [`import "arcmoon/i18n";`] : []),
       ...(runs.length
         ? [`import { run } from ${JSON.stringify(client)};`]
         : []),
