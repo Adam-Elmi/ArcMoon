@@ -107,6 +107,17 @@ export function reportProtector(text) {
 
 export const success = (text) => console.log(`${pc.green("✓")} ${text}`);
 
+// A time in seconds, always with "s": 7.0 s, 0.2 s, and <0.1 s for anything shorter
+export const seconds = (ms) => (ms < 50 ? "<0.1 s" : `${(ms / 1000).toFixed(1)} s`);
+
 export const size = (bytes) => (bytes < 1000 ? `${bytes} B` : `${(bytes / 1000).toFixed(1)} kB`);
 
 export const dim = pc.dim;
+
+// ###################
+// Start-up lines of dev and preview: a dim label, then the value ("  Local:   http://localhost:3000")
+// ###################
+export const info = (name, value) => console.log(`  ${pc.dim(`${name}:`.padEnd(9))}${value}`);
+export const url = (text) => pc.cyan(text);
+export const warn = (text) => console.warn(pc.yellow(text));
+export const notice = (text) => console.log(pc.yellow(text));
