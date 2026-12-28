@@ -12,6 +12,7 @@ import { createHost, toId } from "./host.js";
 import { createLoader } from "./modules.js";
 import * as reactive from "../runtime/reactive.js";
 import * as utils from "../runtime/utils.js";
+import * as ui from "../runtime/ui.js";
 import { run } from "../runtime/client.js";
 import pkg from "../package.json" with { type: "json" };
 
@@ -191,16 +192,19 @@ export default class ArcMoon {
 			globalThis.__arcmClient = { run };
 			globalThis.__arcmReactive = reactive;
 			globalThis.__arcmUtils = utils;
+			globalThis.__arcmUi = ui;
 			const utilKeys = Object.keys(utils).filter((k) => k !== "default").join(", ");
 			special = {
-				"arcmoon/reactive": toModuleURL(`const m = globalThis.__arcmReactive; export const { signal, computed, effect, each } = m;`),
-				"arcmoon/utils": toModuleURL(`const u = globalThis.__arcmUtils; export const { ${utilKeys} } = u;`)
+				"arcmoon/reactive": toModuleURL(`const m = globalThis.__arcmReactive; export const { signal, computed, effect, each, mediaQuery, resource } = m;`),
+				"arcmoon/utils": toModuleURL(`const u = globalThis.__arcmUtils; export const { ${utilKeys} } = u;`),
+				"arcmoon/ui": toModuleURL(`const u = globalThis.__arcmUi; export const { on, visible, cls, bind, copy, modal, autosize, print, drop } = u;`)
 			};
 			client = toModuleURL(`export const run = (...a) => globalThis.__arcmClient.run(...a);`);
 		} else {
 			special = {
 				"arcmoon/reactive": runtimeFile("reactive"),
-				"arcmoon/utils": runtimeFile("utils")
+				"arcmoon/utils": runtimeFile("utils"),
+				"arcmoon/ui": runtimeFile("ui")
 			};
 			client = runtimeFile("client");
 		}
