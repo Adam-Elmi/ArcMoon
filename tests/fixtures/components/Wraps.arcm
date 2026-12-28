@@ -1,0 +1,3 @@
+[import = OwnCode: "./OwnCode.arcm" !]
+${ const { title } = ArcMoon.props(); }$
+[div][OwnCode = title: ${ title }$ !][end]
