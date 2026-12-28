@@ -51,7 +51,7 @@ const toProperties = (props, schema, tagName, data = {}, exact = []) => {
 	// ###################
 	const styles = [];
 	let extra = false;
-	for (const [key, value] of Object.entries(props)) {
+	for (let [key, value] of Object.entries(props)) {
 		if (/^\d+$/.test(key)) continue;
 		const bad = badAttribute(key, tagName, data);
 		if (bad) throw bad;
@@ -77,6 +77,8 @@ const toProperties = (props, schema, tagName, data = {}, exact = []) => {
 			extra = true;
 			continue;
 		}
+		// aria-expanded: false must be written as "false": a missing or empty attribute means something else
+		if (typeof value === "boolean" && key.toLowerCase().startsWith("aria-")) value = String(value);
 		if (value === null || value === undefined || value === false) continue;
 		if (isRuntime(value)) notYet(value);
 		if (typeof value === "object") {
@@ -218,8 +220,13 @@ const bodyOf = (node) => {
 	return null;
 };
 
+// A text written as it is at the end of <body> (the build puts a marker here, then swaps in the real script)
+export const addRawToBody = (tree, value) => {
+	(bodyOf(tree) ?? tree).children.push({ type: "raw", value });
+};
+
 export const addScript = (tree, js) => {
-	(bodyOf(tree) ?? tree).children.push({ type: "raw", value: `<script type="module">${safeInline(js)}</script>` });
+	addRawToBody(tree, `<script type="module">${safeInline(js)}</script>`);
 };
 
 // ###################
