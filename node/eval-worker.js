@@ -42,7 +42,20 @@ const realFetch = globalThis.fetch;
 const perRun = new AsyncLocalStorage();
 globalThis.fetch = (input, init) => (perRun.getStore()?.fetch ?? realFetch)(input, init);
 
-parentPort.on("message", async ({ id, graph, options }) => {
+// the graphs of the last templates, by key: a page of a template that came before is sent without its graph
+const graphs = new Map();
+const KEEP = 16;
+
+parentPort.on("message", async ({ id, graph: sent, graphKey, options }) => {
+	let graph = sent;
+	if (graph && graphKey) {
+		graphs.delete(graphKey);
+		graphs.set(graphKey, graph);
+		if (graphs.size > KEEP) graphs.delete(graphs.keys().next().value);
+	} else if (!graph) {
+		graph = graphs.get(graphKey);
+		if (!graph) return parentPort.postMessage({ id, needGraph: true });
+	}
 	try {
 		const cached = options.fetchCache
 			? createCachedFetch({ ...options.fetchCache, fetch: realFetch, warn: (message) => parentPort.postMessage({ id, fetchWarning: message }) })
