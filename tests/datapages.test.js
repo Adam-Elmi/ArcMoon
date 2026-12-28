@@ -121,8 +121,10 @@ describe("arcmoon build with pages made from data", () => {
 	it("says it once for each template, not for each page", async () => {
 		await project(standard(40));
 		const r = await run(dir, ["build", "pages"]);
-		expect(r.out).toContain("templates/Book.arcm → 40 pages in ./dist  (pages[0])");
-		expect(r.out.match(/book\/b\d+/g)).toBeNull();
+		// Windows prints the template path with a backslash
+		const out = r.out.replaceAll("\\", "/");
+		expect(out).toContain("templates/Book.arcm → 40 pages in ./dist  (pages[0])");
+		expect(out.match(/book\/b\d+/g)).toBeNull();
 	});
 	it("the pages are in arcmoon.json and in the sitemap", async () => {
 		await project(standard(3));
