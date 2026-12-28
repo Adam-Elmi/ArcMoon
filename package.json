@@ -1,6 +1,6 @@
 {
   "name": "arcmoon",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "ArcMoon is a template language that compiles to web pages.",
   "keywords": [
     "template-language",
@@ -8,6 +8,8 @@
     "components",
     "signals",
     "reactivity",
+    "static-site-generator",
+    "i18n",
     "esbuild",
     "arcmoon"
   ],
@@ -66,8 +68,10 @@
       "node": "./dist/node.js"
     },
     "./core": "./dist/core.js",
+    "./routes": "./dist/routes.js",
     "./reactive": "./dist/reactive.js",
-    "./utils": "./dist/utils.js"
+    "./utils": "./dist/utils.js",
+    "./i18n": "./dist/i18n.js"
   },
   "files": [
     "dist/node.js",
@@ -75,8 +79,10 @@
     "dist/browser.js",
     "dist/worker.js",
     "dist/core.js",
+    "dist/routes.js",
     "dist/reactive.js",
     "dist/utils.js",
+    "dist/i18n.js",
     "dist/runtime",
     "core",
     "node",
