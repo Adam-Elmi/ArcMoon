@@ -7,8 +7,8 @@ import pc from "picocolors";
 import { isDirectory, arcmFiles } from "../helpers/file.js";
 import { loadConfig } from "../helpers/config.js";
 import { cliError } from "../helpers/errors.js";
-import { location, success, dim } from "../helpers/report.js";
-import { checkSite, checkSources } from "../../node/check.js";
+import { location, success, dim, seconds } from "../helpers/report.js";
+import { checkSite, checkSources, normalizeCheckSetting } from "../../node/check.js";
 
 // ###################
 // arcmoon check [dir] [--source <file|dir>] [--strict] [--ignore <rule>[,<rule>]]...
@@ -49,6 +49,7 @@ export async function runCheck(args) {
 	}
 	try {
 		const config = await loadConfig();
+		const { ignoreLinks } = normalizeCheckSetting(config.check);
 		const started = performance.now();
 		const findings = [];
 		const parts = [];
@@ -71,7 +72,7 @@ export async function runCheck(args) {
 			if (!(await isDirectory(dir))) {
 				cliError(options.dir ? `"${dir}" is not found or is not a folder` : `"${dir}" is not found. Run "arcmoon build" first, or pass the folder: arcmoon check <dir>`);
 			}
-			const result = await checkSite(dir, { ignore: options.ignore });
+			const result = await checkSite(dir, { ignore: options.ignore, ignoreLinks, rewrites: config.rewrites });
 			if (!result.pages) cliError(`no .html files in "${dir}"`);
 			findings.push(...result.findings);
 			parts.unshift(`${plural(result.pages, "page")}, ${plural(result.files, "file")} in ${path.relative(process.cwd(), result.root) || "."}`);
@@ -86,7 +87,7 @@ export async function runCheck(args) {
 		const warnings = findings.length - errors;
 		const summary = parts.join("; ");
 		if (!findings.length) {
-			success(`${summary}: no problems  ${dim(`${Math.round(performance.now() - started)} ms`)}`);
+			success(`${summary}: no problems  ${dim(seconds(performance.now() - started))}`);
 			return;
 		}
 		console.log("");
