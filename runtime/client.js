@@ -2,7 +2,19 @@
 // ArcMoon in the browser: refs, live values, one run per use
 // ###################
 
+import { matchPage } from "../core/routes.js";
+
 let comments = null;
+
+// ###################
+// ArcMoon.params(): the values of the address, for a page that a rewrite shows (/read/:id -> read.html).
+// The build puts the page's patterns in <script type="application/json" data-arcm-routes>; {} when none matches.
+// ###################
+const addressParams = () => {
+	let patterns = [];
+	try { patterns = JSON.parse(document.querySelector("script[data-arcm-routes]")?.textContent ?? "[]"); } catch {}
+	return matchPage(patterns.map((from) => ({ from, to: "" })), location.pathname)?.params ?? {};
+};
 
 // ###################
 // <!--arcm:id--> comments that mark live text
@@ -36,6 +48,8 @@ const setAttr = (el, name, value) => {
 		else el.style.setProperty(prop, String(value));
 		return;
 	}
+	// aria-expanded: false is the text "false" (a missing or empty attribute means something else)
+	if (typeof value === "boolean" && name.toLowerCase().startsWith("aria-")) return el.setAttribute(name, String(value));
 	if (name === "value" || name === "checked") el[name] = value;
 	if (value === null || value === undefined || value === false) el.removeAttribute(name);
 	else el.setAttribute(name, value === true ? "" : String(value));
@@ -44,6 +58,7 @@ const setAttr = (el, name, value) => {
 export const run = (fn, use, dom = pageDom) => {
 	const ArcMoon = Object.freeze({
 		version: use.version,
+		params: () => ({ ...addressParams() }),
 		defineRef(name) {
 			const ref = use.refs[name];
 			if (!ref) throw new Error(`defineRef("${name}"): no element has arcm-ref "${name}"`);
