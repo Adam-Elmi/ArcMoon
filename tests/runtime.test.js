@@ -182,7 +182,7 @@ describe("runtime", () => {
 		[`\${ const secret = "x"; }\$[p]a[end]\nruntime \${ console.log(secret); }\$`, /uses "secret", which is not exported/],
 		[`runtime \${ const p = ArcMoon.props(); }\$`, /:1:22 {2}ArcMoon\.props\(\) only exists at build time; read props in \$\{ \}\$ and export what runtime code needs$/],
 		[`[p = title: runtime \${ ArcMoon.props().t }\$]x[end]`, /ArcMoon\.props\(\) only exists at build time/],
-		[`runtime \${ import { effectScope } from "arcmoon/reactive"; }\$`, /:1:21 {2}"effectScope" is not in arcmoon\/reactive; it has signal, computed and effect$/],
+		[`runtime \${ import { effectScope } from "arcmoon/reactive"; }\$`, /:1:21 {2}"effectScope" is not in arcmoon\/reactive; it has signal, computed, effect, mediaQuery and resource$/],
 		[`runtime \${ import { signal, efect } from "arcmoon/reactive"; }\$`, /"efect" is not in arcmoon\/reactive.*did you mean "effect"/],
 		[`runtime \${ import reactive from "arcmoon/reactive"; }\$`, /arcmoon\/reactive has no default export/],
 		[`runtime \${ import { unknownUtil } from "arcmoon/utils"; }\$`, /"unknownUtil" is not in arcmoon\/utils; it has copyText/],
