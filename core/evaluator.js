@@ -5,8 +5,9 @@
 import * as acorn from "acorn";
 import { NODE_TYPES as N } from "./parser.js";
 import { COMPONENT } from "./modules.js";
-import scopeStyles from "./css.js";
+import scopeStyles, { addStyle } from "./css.js";
 import { EvaluatorError } from "./errors.js";
+import { applyUi } from "./ui.js";
 import { htmlTagName } from "./tags.js";
 
 const ID_RE = /^[A-Za-z_$][\w$]*$/;
@@ -180,6 +181,7 @@ const generate = (mod, removeComments = true, isComponent = false) => {
 	const staticNames = new Set();
 	const exportNames = new Set();
 	const loopNames = new Set();
+	let liveDepth = 0;
 	const map = [];
 	const topAsts = [];
 	let body = "";
@@ -411,7 +413,7 @@ const generate = (mod, removeComments = true, isComponent = false) => {
 					children(node.body, `__c${n}`, false, el);
 					out(`return __c${n}; };\n`);
 				}
-				return out(`${T}.push(...await __am.component(${JSON.stringify(node.module)}, __p${n}, __s${n}, ${JSON.stringify(node.directives)})); }\n`);
+				return out(`${T}.push(...await __am.component(${JSON.stringify(node.module)}, __p${n}, __s${n}, ${JSON.stringify(node.directives)}, ${liveDepth > 0}, ${JSON.stringify(node.range.start)})); }\n`);
 			case N.SLOT:
 				out(`if (__slot) ${T}.push(...await __slot()); else {\n`);
 				children(node.body, T, isTop, el);
@@ -433,11 +435,12 @@ const generate = (mod, removeComments = true, isComponent = false) => {
 	// ###################
 	// Live [for-each]: the body is built once, as a <template> the browser clones per item.
 	// Its names (as, i) only exist in the browser: in ${ }$ they are an error.
-	// Components, a live [for-each] inside it and [slot] aren't supported yet
+	// A component works there, with live values as props. A component with content, a live [for-each]
+	// inside it and [slot] aren't supported yet
 	// ###################
 	const liveBodyCheck = (nodes) => {
 		for (const node of nodes) {
-			if (node.type === COMPONENT) fail(`[${node.name}] inside a live [for-each]: components aren't supported there yet. Write its markup in the loop`, node.range.start);
+			if (node.type === COMPONENT && !node.isSelfClosing && node.body.length > 0) fail(`[${node.name}] has content inside a live [for-each]: a component with content isn't supported there yet. Write its markup in the loop`, node.range.start);
 			if (node.type === N.SLOT) fail("[slot] inside a live [for-each] isn't supported", node.range.start);
 			if (node.type === N.FOR_EACH && node.source.type === N.RUNTIME_LOGIC) fail("a live [for-each] inside another live [for-each] isn't supported yet", node.range.start);
 			if (node.body) liveBodyCheck(node.body);
@@ -447,7 +450,9 @@ const generate = (mod, removeComments = true, isComponent = false) => {
 		if (node.key !== null && !node.key) fail("[for-each] key: must name a property of each item, like key: \"id\"", node.range.start);
 		liveBodyCheck(node.body);
 		out(`{ const __c${n} = [];\n{ const ${node.as} = __am.browserOnly(${JSON.stringify(node.as)}); const i = __am.browserOnly("i");\n`);
+		liveDepth++;
 		children(node.body, `__c${n}`, false, el);
+		liveDepth--;
 		out(`}\n${T}.push(__am.each(`);
 		value(node.source, isTop, el);
 		out(`, ${JSON.stringify(node.as)}, ${JSON.stringify(node.key)}, __c${n}, ${JSON.stringify(node.range.start)})); }\n`);
@@ -512,7 +517,8 @@ export default async function evaluate(graph, options = {}) {
 		timeout = 5000,
 		version = "0.0.0",
 		importModule,
-		onRun = null
+		onRun = null,
+		generated = null
 	} = options;
 	if (typeof importModule !== "function") throw new TypeError("evaluate: options.importModule is required");
 
@@ -530,6 +536,54 @@ export default async function evaluate(graph, options = {}) {
 		warnings.push({ source, position, message });
 	};
 
+	// ###################
+	// A live value given to a component (a prop like title: runtime ${ b.title }$) is a marker.
+	// The component sees it through a guard: it can write it into text or an attribute (the marker
+	// goes into the tree and stays live), but reading or computing with it is an error that says why
+	// ###################
+	const made = new WeakSet();
+	const guards = new WeakMap();
+	const isMarker = (v) => v !== null && typeof v === "object" && made.has(v);
+	const guard = (name, marker) => {
+		const refuse = () => {
+			throw new TypeError(`"${name}" is a live value (runtime \${ … }$) given to this component: it can only be written into text or an attribute, not read or computed with. Do the computing where the value is made`);
+		};
+		const g = new Proxy(marker, {
+			get: (_, key) => (typeof key === "symbol" || key === "then" ? undefined : refuse()),
+			set: refuse
+		});
+		guards.set(g, marker);
+		return g;
+	};
+	const unwrap = (v) => guards.get(v) ?? v;
+	const unwrapProps = (p) => {
+		let copy = null;
+		for (const [k, v] of Object.entries(p)) if (guards.has(v)) (copy ??= { ...p })[k] = guards.get(v);
+		return copy ?? p;
+	};
+	const guardProps = (p) => {
+		let copy = null;
+		for (const [k, v] of Object.entries(p)) if (isMarker(v)) (copy ??= { ...p })[k] = guard(k, v);
+		return copy ?? p;
+	};
+
+	// ###################
+	// What a component that sits in a live [for-each] row may not hold: the row is built once and
+	// cloned, so its own runtime code would be shared by every row, and a live loop inside it would nest
+	// ###################
+	const refuseInRow = (nodes, name, from, position) => {
+		const walkRow = (list) => {
+			for (const node of list) {
+				if (node.type === "runtime" && node.kind === "block") throw new EvaluatorError(`[${name}] has its own runtime code, so it can't be used inside a live [for-each]: every row would share it. Move that code to the page, or write the row's markup in the loop`, from, position);
+				if (node.type === "element") {
+					if (node.data?.each) throw new EvaluatorError(`[${name}] has a live [for-each], so it can't be used inside another live [for-each] yet`, from, position);
+					walkRow(node.children ?? []);
+				}
+			}
+		};
+		walkRow(nodes);
+	};
+
 	const runtimeOnly = (name) => () => {
 		throw new Error(`ArcMoon.${name}() is only available in runtime blocks`);
 	};
@@ -540,13 +594,27 @@ export default async function evaluate(graph, options = {}) {
 	const load = async (id) => {
 		if (compiled.has(id)) return compiled.get(id);
 		const mod = graph.modules.get(id);
+		// options.generated (a WeakMap): a module that was compiled before, by an earlier page of the same template, is used as it is
+		const variant = `${removeComments}|${id !== graph.entry}`;
+		const seen = generated?.get(mod)?.get(variant);
+		if (seen) {
+			for (const w of seen.warnings) warn(id, w.position, w.message);
+			compiled.set(id, seen);
+			for (const key of seen.keys) byFile.set(key, seen);
+			return seen;
+		}
 		const result = generate(mod, removeComments, id !== graph.entry);
 		for (const w of result.warnings) warn(id, w.position, w.message);
 		const { render, keys } = await importModule(result.code, id);
 		result.render = render;
 		result.id = id;
+		result.keys = keys;
 		compiled.set(id, result);
 		for (const key of keys) byFile.set(key, result);
+		if (generated) {
+			if (!generated.has(mod)) generated.set(mod, new Map());
+			generated.get(mod).set(variant, result);
+		}
 		return result;
 	};
 
@@ -572,6 +640,8 @@ export default async function evaluate(graph, options = {}) {
 	// Values returned from ${ }$ into the tree
 	// ###################
 	const emit = (T, v) => {
+		v = unwrap(v);
+		if (isMarker(v)) return T.push(v);
 		if (v === null || v === undefined || typeof v === "boolean") return;
 		if (Array.isArray(v)) return v.forEach((x) => emit(T, x));
 		if (typeof v === "string" || typeof v === "number" || typeof v === "bigint") {
@@ -631,15 +701,17 @@ export default async function evaluate(graph, options = {}) {
 	// ###################
 	// Every render of a file is one use, with its own exported values
 	// ###################
-	const run = async (id, props, slot, parent) => {
+	const inRow = new Set();
+	const run = async (id, props, slot, parent, row = false) => {
 		onRun?.(id);
 		const result = await load(id);
 		const use = { id: uses.length, module: id, parent, values: {} };
 		uses.push(use);
+		if (row) inRow.add(use.id);
 		const am = {
 			scope: (p) => Object.freeze({
 				version,
-				props: () => p,
+				props: () => (parent === null ? p : guardProps(p)),
 				defineRef: runtimeOnly("defineRef"),
 				ref: runtimeOnly("ref"),
 				refs: runtimeOnly("refs")
@@ -651,7 +723,7 @@ export default async function evaluate(graph, options = {}) {
 			el: (tagName, properties, children, directives, position) => ({
 				type: "element",
 				tagName,
-				properties,
+				properties: unwrapProps(properties),
 				children,
 				data: { directives: { ...directives }, use: use.id, source: id, position }
 			}),
@@ -669,7 +741,11 @@ export default async function evaluate(graph, options = {}) {
 				}
 				return [];
 			},
-			runtime: (code, range, kind, codeStart, afterWord = false) => ({ type: "runtime", code, range, kind, codeStart, afterWord, source: id, use: use.id }),
+			runtime: (code, range, kind, codeStart, afterWord = false) => {
+				const marker = { type: "runtime", code, range, kind, codeStart, afterWord, source: id, use: use.id };
+				made.add(marker);
+				return marker;
+			},
 			// a live [for-each]: a <template> holding the body; core/runtime.js turns it into rows
 			each: (marker, as, key, children, position) => ({
 				type: "element",
@@ -694,9 +770,12 @@ export default async function evaluate(graph, options = {}) {
 				emit(T, v);
 			},
 			export: (values) => Object.assign(use.values, values),
-			component: async (childId, childProps, childSlot, directives) => {
-				const nodes = await run(childId, childProps, childSlot, use.id);
-				fallThrough(nodes, childProps, compiled.get(childId).readProps, directives, componentName(childId));
+			component: async (childId, childProps, childSlot, directives, row = false, position = null) => {
+				const raw = unwrapProps(childProps);
+				const inside = row || inRow.has(use.id);
+				const nodes = await run(childId, raw, childSlot, use.id, inside);
+				if (inside) refuseInRow(nodes, componentName(childId), id, position);
+				fallThrough(nodes, raw, compiled.get(childId).readProps, directives, componentName(childId));
 				dropFinalBreak(nodes);
 				return nodes;
 			}
@@ -708,8 +787,18 @@ export default async function evaluate(graph, options = {}) {
 		const children = await run(graph.entry, pageProps, null, null);
 		const tree = { type: "root", children };
 		scopeStyles(tree, graph).forEach((w) => warn(w.source, w.position, w.message));
+		const ui = applyUi(tree, {
+			isLive: isMarker,
+			warn,
+			i18n: options.i18n ?? null,
+			fail: (source, position, message) => {
+				throw new EvaluatorError(message, source, position);
+			}
+		});
+		// @hide: the browser's own [hidden] rule loses to a display set in the page's CSS
+		if (ui.hide) addStyle(tree, "[hidden]{display:none!important}");
 		const modules = new Map([...compiled].map(([id, r]) => [id, { staticNames: r.staticNames, exportNames: r.exportNames, loopNames: r.loopNames, src: graph.modules.get(id)?.src }]));
-		return { tree, uses, modules, warnings };
+		return { tree, uses, modules, warnings, i18n: ui.i18n };
 	} catch (err) {
 		rethrow(err);
 	}
