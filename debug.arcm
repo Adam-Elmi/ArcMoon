@@ -1,46 +1,56 @@
 runtime ${
-    import { limit, lockFocus } from "arcmoon/utils";
     import { signal } from "arcmoon/reactive";
-
-    // 1. limit: spam clicks are throttled to once every 500ms
-    const clicks = signal(0);
-    const onClick = limit(() => clicks(clicks() + 1), 3000);
-    ArcMoon.ref(ArcMoon.defineRef("btn")).addEventListener("click", onClick);
-
-    // 2. lockFocus: keeps Tab key trapped inside modal
-    const modal = ArcMoon.ref(ArcMoon.defineRef("modal"));
-    let unlock = null;
-
-    ArcMoon.ref(ArcMoon.defineRef("open")).addEventListener("click", () => {
-        modal.style.display = "block";
-        unlock = lockFocus(modal);
-    });
-
-    ArcMoon.ref(ArcMoon.defineRef("close")).addEventListener("click", () => {
-        modal.style.display = "none";
-        unlock?.();
-    });
+    const plain = signal("");
+    const trimmed = signal("");
+    const lazy = signal("");
+    const volume = signal(5);
+    const fill = () => trimmed("   from code   ");
 }$
 
 [doctype!]
 [html = lang: "en"]
-  [body = css.font-family: "sans-serif", css.padding: "30px"]
-    [h2]1. limit(fn, 500)[end]
-    [button = arcm-ref: "btn"]Spam Click Me[end]
-    [p]Throttled clicks: [b]runtime ${ clicks() }$[end][end]
+[head]
+    [meta = charset: "utf-8" !]
+    [meta = name: "viewport", content: "width=device-width, initial-scale=1" !]
+    [title]@bind.trim and @bind.lazy[end]
+    [style]
+        body { font-family: sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; }
+        input, button, select, textarea { font-size: 1rem; padding: 0.4rem 0.6rem; font-family: inherit; }
+        textarea { width: 100%; box-sizing: border-box; }
+        .box { border: 1px solid #ccc; border-radius: 8px; padding: 1rem; margin: 1rem 0; }
+        .hint { color: #666; font-size: 0.9rem; }
+        label { display: block; margin: 0.3rem 0; }
+    [end:style]
+[end:head]
+[body]
+    [p][a = href: "index.html"]All examples[end][end]
+    [h1]@bind.trim and @bind.lazy[end]
+    [p = class: "hint"]The text shows between [ and ] so you can see the spaces.[end]
 
-    [hr = css.margin: "30px 0" !]
-
-    [h2]2. lockFocus(target)[end]
-    [button = arcm-ref: "open"]Open Modal[end]
-    [button]Outside Button (Can't Tab here while open)[end]
-
-    [div = arcm-ref: "modal", css.display: "none", css.border: "2px solid black", css.padding: "20px", css.margin-top: "20px", css.max-width: "250px"]
-      [h3 = css.margin-top: "0"]Modal[end]
-      [p = css.font-size: "13px"]Tab / Shift+Tab is trapped inside:[end]
-      [input = placeholder: "Input 1" !][br!]
-      [input = placeholder: "Input 2" !][br!][br!]
-      [button = arcm-ref: "close"]Close[end]
+    [div = class: "box"]
+        [h3]Plain @bind[end]
+        [input = placeholder: "Type: two spaces, a word, two spaces", @bind: runtime ${ plain }$ !]
+        [p]The signal: runtime ${ "[" + plain() + "]" }$[end]
     [end]
-  [end]
-[end]
+
+    [div = class: "box"]
+        [h3]@bind.trim[end]
+        [input = placeholder: "Same, but the signal is trimmed", @bind.trim: runtime ${ trimmed }$ !]
+        [p]The signal: runtime ${ "[" + trimmed() + "]" }$[end]
+        [p = class: "hint"]Type "John Smith": the space in the middle stays, and you can type a space at the end while you go on. Click outside the box: the box is trimmed.[end]
+        [button = onclick: runtime ${ fill }$]Set "   from code   " (shown as it is)[end]
+    [end]
+
+    [div = class: "box"]
+        [h3]@bind.lazy[end]
+        [input = placeholder: "The signal changes when you leave or press Enter", @bind.lazy: runtime ${ lazy }$ !]
+        [p]The signal: runtime ${ "[" + lazy() + "]" }$[end]
+    [end]
+
+    [div = class: "box"]
+        [h3]@bind.lazy on a range[end]
+        [input = type: "range", min: 0, max: 10, @bind.lazy: runtime ${ volume }$ !]
+        [p]Volume: runtime ${ volume() }$ (changes when you let go)[end]
+    [end]
+[end:body]
+[end:html]
