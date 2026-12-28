@@ -71,7 +71,7 @@ export async function planProject({ template = "starter", name, site } = {}) {
 			version: "0.1.0",
 			private: true,
 			type: "module", // arcmoon.config.js is an ES module; without this Node warns on every command
-			scripts: { dev: "arcmoon dev pages", build: "arcmoon build pages", check: "arcmoon build pages && arcmoon check dist --source pages" },
+			scripts: { dev: "arcmoon dev pages", build: "arcmoon build pages", preview: "arcmoon preview", check: "arcmoon build pages && arcmoon check dist --source pages" },
 			devDependencies: { arcmoon: `^${pkg.version}` }
 		}, null, 2)}\n`
 	});
