@@ -1,0 +1,2 @@
+${ const { title } = ArcMoon.props(); }$
+[p]${ `Book: ${title}` }$[end]
