@@ -1,7 +1,8 @@
 # The frame of every page: head, menu, the page, footer
-# Props: title (this page's title), section ("home", "about" or "contact": marks the menu link)
+# Props: title (this page's title), section ("home", "about" or "contact": marks the menu link),
+#        siteName (the name of the site: change the default below to rename it everywhere)
 ${
-  const { title, section = "" } = ArcMoon.props();
+  const { title, section = "", siteName = "{{title}}" } = ArcMoon.props();
   const links = [
     { id: "home", text: "Home", href: "/" },
     { id: "about", text: "About", href: "/about.html" },
@@ -14,12 +15,12 @@ ${
   [head]
     [meta = charset: "utf-8" !]
     [meta = name: "viewport", content: "width=device-width, initial-scale=1" !]
-    [title]${ title }$ · {{title}}[end]
+    [title]${ title }$ · ${ siteName }$[end]
   [end]
   [body]
     [div = class: "page"]
       [header]
-        [a = href: "/", class: "brand"]{{title}}[end]
+        [a = href: "/", class: "brand"]${ siteName }$[end]
         [nav]
           [for-each = ${ links }$, as: "item"]
             [a = href: ${ item.href }$, aria-current: ${ item.id === section ? "page" : null }$]${ item.text }$[end]
@@ -27,7 +28,7 @@ ${
         [end]
       [end]
       [main][slot!][end]
-      [footer]{{title}}[end]
+      [footer]${ siteName }$[end]
     [end]
   [end]
 [end]
