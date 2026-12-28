@@ -28,8 +28,8 @@ describe("B27: content in a void element", () => {
 
 describe("B28: unknown arcm- props", () => {
 	it("warns with the closest directive", async () => {
-		expect(await warned(`[p = arcm-rwa: true]x[end]`)).toEqual([`1:1  arcm-rwa is not an ArcMoon directive, so it does nothing (did you mean arcm-raw?); directives are arcm-raw, arcm-ref, arcm-shared-ref and arcm-syntax`]);
-		expect(await warned(`[p = arcm-syntax: "css"]x[end]`)).toEqual([]);
+		expect(await warned(`[p = arcm-rwa: true]x[end]`)).toEqual([`1:1  arcm-rwa is not an ArcMoon directive, so it does nothing (did you mean arcm-raw?); directives are arcm-raw, arcm-ref and arcm-shared-ref`]);
+		expect(await warned(`[p = arcm-syntax: "css"]x[end]`)).toEqual(["1:1  arcm-syntax was removed: nothing used it. Delete it"]);
 	});
 });
 
