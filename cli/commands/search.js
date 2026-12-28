@@ -80,7 +80,7 @@ export async function runSearch(args) {
 		if (options.onlyTrusted) {
 			chosen = chosen.filter((p) => state(p) !== "not");
 			if (!chosen.length) {
-				console.log(`No trusted ArcMoon package${only !== null ? ` named "${only}"` : "s"}. Trust one with: arcmoon trust <package>  (or arcmoon trust --pending <file|dir> for the ones a build needs)`);
+				console.log(pc.yellow(`No trusted ArcMoon package${only !== null ? ` named "${only}"` : "s"}. Trust one with: arcmoon trust <package>  (or arcmoon trust --pending <file|dir> for the ones a build needs)`));
 				process.exitCode = 1;
 				return;
 			}
@@ -105,7 +105,7 @@ export async function runSearch(args) {
 			console.log("");
 		}
 		if (!found) {
-			console.log(`No file matches "${query}" in ${chosen.length === 1 ? chosen[0].name : plural(chosen.length, "package") + ` (${chosen.map((p) => p.name).join(", ")})`}.`);
+			console.log(pc.yellow(`No file matches "${query}" in ${chosen.length === 1 ? chosen[0].name : plural(chosen.length, "package") + ` (${chosen.map((p) => p.name).join(", ")})`}.`));
 			process.exitCode = 1;
 		}
 	} catch (err) {
@@ -123,7 +123,7 @@ export async function runPackages(args) {
 	try {
 		const packages = await findPackages();
 		if (!packages.length) {
-			console.log(`No ArcMoon packages in node_modules. A package counts when its package.json has an "arcmoon" field.`);
+			console.log(pc.yellow(`No ArcMoon packages in node_modules. A package counts when its package.json has an "arcmoon" field.`));
 			return;
 		}
 		const { trusted, autoTrust } = await trustInfo();
