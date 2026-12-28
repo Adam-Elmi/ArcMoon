@@ -30,8 +30,10 @@ describe("static file helpers", () => {
 	});
 
 	it("inside() does not match a folder that only starts with the same name", () => {
-		expect(inside("/a/site", "/a/site/x")).toBe(true);
-		expect(inside("/a/site", "/a/site-other/x")).toBe(false);
+		// built with path.join, so the separators are the ones of the system (Windows has backslashes)
+		const site = path.join("/a", "site");
+		expect(inside(site, path.join(site, "x"))).toBe(true);
+		expect(inside(site, path.join("/a", "site-other", "x"))).toBe(false);
 	});
 
 	it("content types: text gets a charset, case of the extension doesn't matter, unknown is binary", () => {
