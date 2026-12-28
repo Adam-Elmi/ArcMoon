@@ -2,7 +2,7 @@
 // ArcMoon parser: turns tokens into an AST
 // ###################
 
-import { TOKEN_TYPES as T } from "./lexer.js";
+import { TOKEN_TYPES as T, SHORT_DIRECTIVES } from "./lexer.js";
 
 export const NODE_TYPES = Object.freeze({
 	BLOCK: "Block",
@@ -19,6 +19,14 @@ export const NODE_TYPES = Object.freeze({
 const N = NODE_TYPES;
 const NAME_RE = /^[A-Za-z0-9_$][A-Za-z0-9_$:.-]*$/;
 const DIRECTIVE_PREFIX = "arcm-";
+const UI_NEEDS = {
+	"@hide": "@hide: runtime ${ open() }$",
+	"@bind": "@bind: runtime ${ name }$",
+	"@copy": '@copy: "npm i arcmoon"',
+	"@modal": "@modal: runtime ${ open }$",
+	"@drop": "@drop: runtime ${ files }$",
+	"@fallback-src": '@fallback-src: "/no-cover.png"'
+};
 
 export class ParserError extends Error {
 	constructor(message, token) {
@@ -81,11 +89,23 @@ export default function parser(tokens) {
 	const parseValue = (key) => {
 		skipJunk();
 		const t = peek();
+		// @copy: "text" is live code that gives the text, so the page gets the script it needs
+		if (t.type === T.STRING && key === "@print") return i++, { type: N.RUNTIME_LOGIC, code: JSON.stringify(t.value), codeStart: t.range.start, range: t.range };
+		if (t.type === T.STRING && key === "@copy") return i++, { type: N.RUNTIME_LOGIC, code: JSON.stringify(t.value), codeStart: t.range.start, range: t.range };
+		// @autosize and @autosize: true are the same; the page script does the work, so it is live code too
+		if (t.type === T.BOOLEAN && t.value === "true" && (key === "@autosize" || key === "@print")) return i++, { type: N.RUNTIME_LOGIC, code: "true", codeStart: t.range.start, range: t.range };
 		if (t.type === T.STRING) return i++, t.value;
 		if (t.type === T.NUMBER) return i++, Number(t.value);
 		if (t.type === T.BOOLEAN) return i++, t.value === "true";
 		if (t.type === T.LOGIC_OPEN || t.type === T.RUNTIME_KEYWORD) return parseLogic();
 		if (t.type === T.WORD) {
+			// [button = @ref]: a directive that needs a value, written without one
+			const directive = SHORT_DIRECTIVES[t.value] ?? (Object.values(SHORT_DIRECTIVES).includes(t.value) ? t.value : null);
+			if (!key && directive) {
+				fail(`${t.value} needs a value: a quoted name, like ${t.value}: "name". Only arcm-raw (@raw) can be written without one`);
+			}
+			const need = UI_NEEDS[t.value.startsWith("@bind.") ? "@bind" : t.value];
+			if (!key && need) fail(`${t.value} needs a value: ${need}`);
 			const where = key ? ` for prop "${key}"` : "";
 			fail(`unquoted value ${t.value}${where}; write "${t.value}" (only true / false and numbers may be unquoted)`);
 		}
@@ -101,6 +121,32 @@ export default function parser(tokens) {
 			skipJunk();
 			const t = peek();
 			let key = null;
+
+			// [textarea = @autosize], [button = @print]: no value, so it is the live code "true"
+			if (t.type === T.WORD && (t.value === "@autosize" || t.value === "@print")) {
+				i++;
+				if (t.value in block.props) fail(`prop "${t.value}" is written twice`, t);
+				block.props[t.value] = { type: N.RUNTIME_LOGIC, code: "true", codeStart: t.range.start, range: t.range };
+				skipJunk();
+				if (peek().type !== T.COMMA) return;
+				i++;
+				skipJunk();
+				if (peek().type === T.CLOSE_BRACKET || peek().type === T.EXCLAMATION_MARK) fail("unexpected , before ]");
+				continue;
+			}
+
+			// [pre = @raw] (the lexer wrote it as arcm-raw): the directive without a value is true
+			if (t.type === T.WORD && t.value === "arcm-raw") {
+				i++;
+				if ("raw" in block.directives) fail(`prop "arcm-raw" is written twice`, t);
+				block.directives.raw = true;
+				skipJunk();
+				if (peek().type !== T.COMMA) return;
+				i++;
+				skipJunk();
+				if (peek().type === T.CLOSE_BRACKET || peek().type === T.EXCLAMATION_MARK) fail("unexpected , before ]");
+				continue;
+			}
 
 			if (t.type === T.KEY) {
 				key = t.value;
