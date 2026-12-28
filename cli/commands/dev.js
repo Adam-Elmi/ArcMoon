@@ -7,6 +7,7 @@ import os from "node:os";
 import { loadConfig } from "../helpers/config.js";
 import { createDevServer } from "../helpers/devserver.js";
 import { cliError } from "../helpers/errors.js";
+import { dim, info, url, warn } from "../helpers/report.js";
 
 // ###################
 // Resolve host=true/false while preserving literal addresses and hostnames
@@ -67,13 +68,14 @@ export async function runDev(args) {
 		const address = await dev.listen();
 		const urlPort = address.port;
 		const loopbackOnly = bindHost === "127.0.0.1" || bindHost === "localhost" || bindHost === "::1";
-		if (bindHost === "0.0.0.0") console.warn("Visible to everyone on your network.");
-		if (loopbackOnly || bindHost === "0.0.0.0") console.log(`  Local:   http://localhost:${urlPort}`);
+		if (bindHost === "0.0.0.0") warn("Visible to everyone on your network.");
+		for (const { prefix, target } of dev.proxyRoutes()) info("Proxy", `${url(prefix)} ${dim("->")} ${url(target.origin)}`);
+		if (loopbackOnly || bindHost === "0.0.0.0") info("Local", url(`http://localhost:${urlPort}`));
 		if (bindHost === "0.0.0.0") {
-			for (const url of networkUrls(os.networkInterfaces(), urlPort)) console.log(`  Network: ${url}`);
+			for (const address of networkUrls(os.networkInterfaces(), urlPort)) info("Network", url(address));
 		} else if (!loopbackOnly) {
 			const shownHost = bindHost.includes(":") && !bindHost.startsWith("[") ? `[${bindHost}]` : bindHost;
-			console.log(`  Network: http://${shownHost}:${urlPort}`);
+			info("Network", url(`http://${shownHost}:${urlPort}`));
 		}
 		const stop = async () => {
 			process.off("SIGINT", onInt);
