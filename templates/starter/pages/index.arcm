@@ -1,16 +1,19 @@
 # The page: it uses one component and has its own style
 [import = Card: "@/components/Card.arcm" !]
 
+# The name of the site: change it here
+${ const siteName = "{{title}}"; }$
+
 [doctype!]
 [html = lang: "en"]
   [head]
     [meta = charset: "utf-8" !]
     [meta = name: "viewport", content: "width=device-width, initial-scale=1" !]
-    [title]{{title}}[end]
+    [title]${ siteName }$[end]
   [end]
   [body]
     [main]
-      [h1]Hello from {{title}}[end]
+      [h1]Hello from ${ siteName }$[end]
       [p]Edit pages/index.arcm and save. The browser reloads by itself.[end]
       [Card = title: "A component"]It lives in src/components/Card.arcm. Give it a title and a body.[end:Card]
     [end]
