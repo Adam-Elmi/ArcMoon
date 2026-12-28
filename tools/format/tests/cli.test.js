@@ -204,10 +204,16 @@ test("help and version", async () => {
 });
 
 test("the program itself: stdin, exit codes", () => {
-	const ok = spawnSync("node", [bin, "--stdin"], { input: MESSY, encoding: "utf8" });
-	assert.deepEqual([ok.status, ok.stdout], [0, CLEAN]);
-	const check = spawnSync("node", [bin, "--stdin", "--check"], { input: MESSY, encoding: "utf8" });
-	assert.equal(check.status, 1);
-	const bad = spawnSync("node", [bin, "--bogus"], { encoding: "utf8" });
-	assert.equal(bad.status, 2);
+	// an empty folder of its own: a .arcmoon-format.json in a folder above the repo must not change the result
+	const cwd = mkdtempSync(join(tmpdir(), "arcmoon-format-cli-"));
+	try {
+		const ok = spawnSync("node", [bin, "--stdin"], { input: MESSY, encoding: "utf8", cwd });
+		assert.deepEqual([ok.status, ok.stdout], [0, CLEAN]);
+		const check = spawnSync("node", [bin, "--stdin", "--check"], { input: MESSY, encoding: "utf8", cwd });
+		assert.equal(check.status, 1);
+		const bad = spawnSync("node", [bin, "--bogus"], { encoding: "utf8", cwd });
+		assert.equal(bad.status, 2);
+	} finally {
+		rmSync(cwd, { recursive: true, force: true });
+	}
 });
