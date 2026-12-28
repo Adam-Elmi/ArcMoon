@@ -445,7 +445,7 @@ const templateArcmFiles = (dir) => {
 			if (e.name === "dist" || e.name === "build") continue;
 			const full = join(d, e.name);
 			if (e.isDirectory()) {
-				if (d !== dir && (existsSync(join(full, "package.json")) || existsSync(join(full, "arcmoon.config.js")))) continue;
+				if (d !== dir && (existsSync(join(full, "package.json")) || existsSync(join(full, "arcmoon.config.js")) || existsSync(join(full, "arcmoon.config.json")))) continue;
 				walk(full);
 			} else if (e.isFile() && e.name.endsWith(".arcm")) {
 				found.push(full);
@@ -525,7 +525,14 @@ export async function analyze(graph, options = {}) {
 	}
 
 	const cache = await loadEmptyCache(root);
-	for (const g of groups.values()) {
+	// options.checked: packages already analyzed in this build. Every page that uses a package gets the same result, so it is
+	// read and hashed once. A page whose files are not all covered by that result is analyzed again. Keep the map per build.
+	for (const [dir, g] of groups) {
+		const done = !g.own && options.checked?.get(dir);
+		if (done && g.files.every((f) => done.covered.has(f))) {
+			groups.set(dir, done);
+			continue;
+		}
 		if (!g.own && g.dir) {
 			const known = new Set(g.files);
 			for (const f of templateArcmFiles(g.dir)) {
@@ -589,6 +596,10 @@ export async function analyze(graph, options = {}) {
 		}
 		for (const [name, v] of Object.entries(versions)) hash.update(`${name}@${v}\n`);
 		g.hash = `sha256-${hash.digest("hex")}`;
+		if (!g.own) {
+			g.covered = new Set(g.files);
+			options.checked?.set(dir, g);
+		}
 	}
 
 	await saveEmptyCache(cache);
