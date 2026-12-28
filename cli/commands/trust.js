@@ -37,7 +37,7 @@ export async function runTrust(args) {
 				count++;
 			}
 		}
-		if (!count) console.log("No templates to trust; these files only use your own files.");
+		if (!count) console.log(dim("No templates to trust; these files only use your own files."));
 		else console.log(dim("\nSaved to arcmoon.trust.json. If a template changes, ArcMoon asks again."));
 	} catch (err) {
 		cliError(err);
@@ -46,17 +46,17 @@ export async function runTrust(args) {
 
 async function listTrusted() {
 	const templates = Object.entries((await readTrust(process.cwd())).templates ?? {});
-	if (!templates.length) return console.log("No trusted templates.");
+	if (!templates.length) return console.log(dim("No trusted templates."));
 	for (const [key, t] of templates) {
 		const packages = Object.entries(t.packages ?? {}).map(([n, v]) => `${n}@${v}`).join(", ");
-		console.log(`${key}  (trusted ${t.trustedAt})${packages ? `  ${packages}` : ""}`);
+		console.log(`${pc.cyan(key)}  ${dim(`(trusted ${t.trustedAt})`)}${packages ? `  ${packages}` : ""}`);
 	}
 }
 
 export async function runUntrust(keys) {
 	if (!keys.length) cliError("missing template: arcmoon untrust <template...>");
 	const removed = await untrust(keys, { root: process.cwd() });
-	for (const k of keys) removed.includes(k) ? success(`Untrusted "${k}"`) : console.log(`"${k}" was not trusted`);
+	for (const k of keys) removed.includes(k) ? success(`Untrusted "${k}"`) : console.log(pc.yellow(`"${k}" was not trusted`));
 }
 
 // ###################
