@@ -4,7 +4,7 @@
 // ###################
 
 import { parse, print } from "./tree.js";
-import { logicText, unquote } from "./layout.js";
+import { logicText, unquote, isValuelessRaw } from "./layout.js";
 
 const RAW = new Set(["pre", "textarea", "script", "xmp", "listing", "plaintext"]);
 const isComment = (t) => t.type === "comment" || t.type === "commentBlock";
@@ -17,8 +17,8 @@ const headerSig = (h) => [
 ];
 
 const isRawBody = (el) => {
-	const prop = el.header.props.find((p) => p.key && unquote(p.key.raw) === "arcm-raw");
-	return RAW.has(el.name.toLowerCase()) || (prop && unquote(prop.value.tokens[0].raw) === "true");
+	const prop = el.header.props.find((p) => p.key && ["arcm-raw", "@raw"].includes(unquote(p.key.raw)));
+	return RAW.has(el.name.toLowerCase()) || el.header.props.some(isValuelessRaw) || (prop && unquote(prop.value.tokens[0].raw) === "true");
 };
 
 // text and the white space between pieces of text count as one run, so a long line may be broken
