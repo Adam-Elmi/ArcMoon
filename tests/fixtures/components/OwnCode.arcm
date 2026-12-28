@@ -1,0 +1,5 @@
+runtime ${
+  const clicks = 0;
+}$
+${ const { title } = ArcMoon.props(); }$
+[p]${ title }$[end]
