@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { format, formatLayout } from "../src/format.js";
 import { literalLines } from "../src/js.js";
 import { page } from "./helpers.js";
+import { lexer } from "arcmoon/core";
 
 const is = async (before, after, options) => assert.equal(await format(before, options), after);
 
@@ -93,4 +94,27 @@ test("a comment pushed far to the right by an old run is lined up again", async 
 	const star = await format("[style]\n   /*\n          * one\n          * two\n          */\n.a{color:red}\n[end]");
 	assert.equal(star, "[style]\n  /*\n   * one\n   * two\n   */\n  .a {\n    color: red;\n  }\n[end]\n");
 	assert.equal(await format(star), star);
+});
+
+// needs the arcmoon that knows the short names (@raw); with an older one installed the test is skipped
+const knowsShortNames = lexer("[p = @raw: true]x[end]").some((t) => t.type === "KEY" && t.value === "arcm-raw");
+test("@raw is arcm-raw: its body is copied as written", { skip: !knowsShortNames && "installed arcmoon has no @raw yet" }, async () => {
+	const src = "[pre = @raw: true]\n  [b]   keep   <this>   as is\n[end]\n[p   =  class: \"a\"]x[end]\n";
+	assert.equal(await format(src), "[pre = @raw: true]\n  [b]   keep   <this>   as is\n[end]\n[p = class: \"a\"]x[end]\n");
+});
+
+test("@raw without a value is raw too, and so is arcm-raw without a value", { skip: !knowsShortNames && "installed arcmoon has no @raw yet" }, async () => {
+	for (const word of ["@raw", "arcm-raw"]) {
+		const src = `[pre = ${word}]\n  [b]   keep   <this>   as is\n[end]\n[p   =  class: "a"]x[end]\n`;
+		assert.equal(await format(src), `[pre = ${word}]\n  [b]   keep   <this>   as is\n[end]\n[p = class: "a"]x[end]\n`);
+	}
+});
+
+test("@autosize and @bind.trim: written without a value, or with a dotted name, they are kept as written", async () => {
+	for (const word of ["@autosize", "arcm-autosize"]) {
+		await is(`[textarea   =  rows: 2,   ${word}][end]\n`, `[textarea = rows: 2, ${word}][end]\n`);
+	}
+	for (const word of ["@print", "arcm-print"]) await is(`[button   =  ${word}]P[end]\n`, `[button = ${word}]P[end]\n`);
+	await is(`[button   =  @print:   "#invoice"]P[end]\n`, `[button = @print: "#invoice"]P[end]\n`);
+	await is("[input   =  @bind.trim.lazy:   runtime ${ name }$ !]\n", "[input = @bind.trim.lazy: runtime ${ name }$ !]\n");
 });
