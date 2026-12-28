@@ -87,9 +87,20 @@ export default async function loadModules(entry, host, options = {}) {
 			}
 		}
 
+		// options.cache (a Map): a file with the same text that an earlier page of this build loaded is used as it is, not parsed again
+		const known = options.cache?.get(id);
+		if (known && known.src === src) {
+			stack.push(id);
+			for (const target of known.imports.values()) await visit(target, undefined, { id, node: known.importNodes.get(target) });
+			stack.pop();
+			modules.set(id, known.module);
+			return;
+		}
+
 		stack.push(id);
 		const ast = parser(lexer(src, id));
 		const imports = new Map();
+		const importNodes = new Map();
 
 		for (const node of ast) {
 			if (node.type !== N.IMPORT) continue;
@@ -101,12 +112,15 @@ export default async function loadModules(entry, host, options = {}) {
 
 			const target = host.resolve(applyAlias(node.path), id);
 			imports.set(node.name, target);
+			importNodes.set(target, node);
 			await visit(target, undefined, { id, node });
 		}
 
 		markComponents(ast, imports);
 		stack.pop();
-		modules.set(id, { id, src, ast, imports });
+		const module = { id, src, ast, imports };
+		modules.set(id, module);
+		options.cache?.set(id, { src, imports, importNodes, module });
 	};
 
 	await visit(entry.id, entry.src, null);
