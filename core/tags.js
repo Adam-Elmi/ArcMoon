@@ -20,7 +20,17 @@ const CSS = new Set(cssProperties);
 const CSS_LIST = cssProperties.filter((p) => !p.startsWith("-"));
 const KNOWN = [...new Set([...htmlTagNames, ...svgTagNames, ...mathmlTagNames])];
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
-const DIRECTIVES = ["raw", "ref", "shared-ref", "syntax"];
+const DIRECTIVES = ["raw", "ref", "shared-ref"];
+
+// ###################
+// What each directive takes: arcm-raw true or false (or no value, which is true). Refs: the compiler checks them.
+// ###################
+const directiveTypeProblem = (key, value) => {
+	const shown = typeof value === "string" ? `"${value}"` : String(value);
+	if (key === "raw") return typeof value === "boolean" ? null : `arcm-raw takes true or false, not ${shown}; the body is only left unparsed for true. Write arcm-raw: true (or just @raw)`;
+	// arcm-ref and arcm-shared-ref: the compiler already stops on a name that is not a quoted, non-empty text ("must be a quoted name")
+	return null;
+};
 
 // ###################
 // [A] written as <a> (B30): a capitalized name that is an HTML tag when case is ignored
@@ -57,8 +67,18 @@ export default function unknownTags(graph) {
 				// ###################
 				for (const key of Object.keys(node.directives ?? {})) {
 					if (DIRECTIVES.includes(key)) continue;
+					if (key === "syntax") {
+						warn(node, "arcm-syntax was removed: nothing used it. Delete it");
+						continue;
+					}
 					const hint = closest(key, DIRECTIVES);
-					warn(node, `arcm-${key} is not an ArcMoon directive, so it does nothing${hint ? ` (did you mean arcm-${hint}?)` : ""}; directives are arcm-raw, arcm-ref, arcm-shared-ref and arcm-syntax`);
+					warn(node, `arcm-${key} is not an ArcMoon directive, so it does nothing${hint ? ` (did you mean arcm-${hint}?)` : ""}; directives are arcm-raw, arcm-ref and arcm-shared-ref`);
+				}
+				// the type of each directive's value (a ${ }$ value is worked out later, so it isn't checked here)
+				for (const [key, value] of Object.entries(node.directives ?? {})) {
+					if (value !== null && typeof value === "object") continue;
+					const bad = directiveTypeProblem(key, value);
+					if (bad) warn(node, bad);
 				}
 				if (node.type === N.SLOT) {
 					const keys = Object.keys(node.props ?? {});
