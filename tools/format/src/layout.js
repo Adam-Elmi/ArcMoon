@@ -21,8 +21,12 @@ const quote = (raw) => {
 	return /["'\\]/.test(inner) ? raw : `"${inner}"`;
 };
 
+// [pre = @raw] or [pre = arcm-raw]: the directive without a value (true)
+export const isValuelessRaw = (p) => !p.key && ["arcm-raw", "@raw"].includes(p.value?.tokens?.[0]?.raw);
+
 const isRawHeader = (header) => {
-	const prop = header.props.find((p) => p.key && unquote(p.key.raw) === "arcm-raw");
+	if (header.props.some(isValuelessRaw)) return true;
+	const prop = header.props.find((p) => p.key && ["arcm-raw", "@raw"].includes(unquote(p.key.raw)));
 	if (!prop) return false;
 	const token = prop.value.tokens[0];
 	return (prop.value.type === "boolean" && token.raw === "true") || (prop.value.type === "string" && unquote(token.raw) === "true");
