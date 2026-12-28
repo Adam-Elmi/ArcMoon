@@ -309,7 +309,7 @@ const headOf = (children) => {
 	return null;
 };
 
-const addToHead = (tree, node) => {
+export const addToHead = (tree, node) => {
 	const head = headOf(tree.children);
 	if (head) return head.children.push(node);
 	const doctype = tree.children.findIndex((c) => c.type === "element" && c.tagName.toLowerCase() === "doctype");
