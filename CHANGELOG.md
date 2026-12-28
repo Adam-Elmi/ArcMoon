@@ -232,7 +232,7 @@ A short way to write `arcm-ref`, `arcm-shared-ref` and `arcm-raw`. Both ways wor
 
 #### The command line
 - **Times are in seconds,** always with `s`: `8.9 s`, `0.3 s`, and `<0.1 s` for anything shorter. They showed `ms` before.
-- **Colors:** the start-up lines of `arcmoon dev` and `arcmoon preview`, the dev server's `changed` and `compiled` lines, `help`, `init`, `trust` and `search` are colored. The text is the same. Colors turn off when output goes to a file or pipe, or with `NO_COLOR`. `show config`, `--lex`, `--parse` and `--version` stay plain.
+- **Colors:** the start-up lines of `arcmoon dev` and `arcmoon preview`, the dev server's `changed` and `compiled` lines, `help`, `init`, `trust` and `search` are colored. The text is the same. Set `NO_COLOR` to turn colors off. They are also off when output goes to a file or pipe, except in CI logs and on Windows, where they stay on. `show config`, `--lex`, `--parse` and `--version` stay plain.
 - **Dev hint:** with `pages` set, `arcmoon dev` says once, when a `.json` or `.js` file changes, that data the config imports is loaded once, so restart `dev` to read it again.
 
 ### Fixes
