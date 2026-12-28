@@ -7,6 +7,7 @@ import { join, relative, resolve, sep, posix } from "node:path";
 import { fromHtml } from "hast-util-from-html";
 import { loadGraph } from "./compiler.js";
 import unknownTags from "../core/tags.js";
+import { matchPage } from "../core/routes.js";
 
 // error: the site is broken for visitors. warning: a likely mistake.
 export const RULES = {
@@ -124,12 +125,30 @@ const candidates = (sitePath) => {
 };
 
 // ###################
-// checkSite(dir, { ignore }) -> { files, pages, findings }
+// The `check` setting in the config: { ignoreLinks: ["/data/", "/auth/"] }. Links whose path starts with one of these are not checked
+// (a server answers them, so they are not files in the built folder).
+export function normalizeCheckSetting(check) {
+	if (check === undefined || check === null) return { ignoreLinks: [] };
+	if (typeof check !== "object" || Array.isArray(check)) throw new Error('check must be like { ignoreLinks: ["/data/", "/api/"] }');
+	const unknown = Object.keys(check).filter((k) => k !== "ignoreLinks");
+	if (unknown.length) throw new Error(`check: "${unknown[0]}" is not a setting. The setting is ignoreLinks`);
+	const list = check.ignoreLinks ?? [];
+	if (!Array.isArray(list)) throw new Error('check.ignoreLinks must be a list, like ["/data/", "/api/"]');
+	for (const [i, value] of list.entries()) {
+		if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) throw new Error(`check.ignoreLinks[${i}] must be the start of a path, like "/data/" (got ${JSON.stringify(value)})`);
+	}
+	return { ignoreLinks: list };
+}
+
+// checkSite(dir, { ignore, ignoreLinks, rewrites }) -> { files, pages, findings }
+// rewrites: the `rewrites` setting; a link that one of them answers (/read/<id>.html -> read.html) is fine when its page is in the site
 // finding: { rule, severity, file, position: { line, character } | null, message }  (line and character start at 0)
 // ###################
 export async function checkSite(dir, options = {}) {
 	const root = resolve(dir);
 	const ignore = checkIgnore(options.ignore ?? []);
+	const { ignoreLinks } = normalizeCheckSetting({ ignoreLinks: options.ignoreLinks });
+	const rewrites = Array.isArray(options.rewrites) ? options.rewrites : [];
 
 	const { files, htmlFiles } = await listFiles(root);
 	const findings = [];
@@ -194,15 +213,21 @@ export async function checkSite(dir, options = {}) {
 		return posix.normalize(path.startsWith("/") ? path : posix.join(posix.dirname(page.site), path));
 	};
 	const find = (sitePath) => candidates(sitePath).find((c) => files.has(c)) ?? null;
+	// a link that a rewrite answers: the page the rewrite shows
+	const rewritten = (sitePath) => {
+		const hit = rewrites.length ? matchPage(rewrites, sitePath.startsWith("/") ? sitePath : `/${sitePath}`) : null;
+		return hit && files.has(hit.to) ? hit.to : null;
+	};
 
 	for (const page of pages.values()) {
 		for (const ref of page.refs) {
 			const target = parseTarget(ref.value);
 			if (!target) continue;
 			const where = resolveSitePath(page, target.path);
+			if (ignoreLinks.some((prefix) => `/${where}`.startsWith(prefix) || where.startsWith(prefix))) continue;
 			const shown = `<${ref.tag} ${ref.attr}="${ref.value}">`;
 			const rule = ref.tag === "a" ? "broken-link" : "missing-file";
-			const found = find(where);
+			const found = find(where) ?? rewritten(where);
 			if (!found) {
 				add(rule, page, ref.node, ref.tag === "a" ? `${shown} points to a page or file that isn't in the site` : `${shown} is not in the site`);
 				continue;
