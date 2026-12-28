@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import http from "node:http";
 import net from "node:net";
 import { spawn } from "node:child_process";
@@ -27,7 +27,7 @@ const raw = (base, path, method = "GET") => new Promise((resolve, reject) => {
 
 describe("parsePreviewArgs", () => {
 	it("folder, port and host in any order", () => {
-		expect(parsePreviewArgs(["out", "--port", "5000", "host=true"], "/p")).toEqual({ dir: "/p/out", host: true, port: 5000 });
+		expect(parsePreviewArgs(["out", "--port", "5000", "host=true"], "/p")).toEqual({ dir: resolve("/p", "out"), host: true, port: 5000 });
 		expect(parsePreviewArgs([], "/p")).toEqual({ dir: null, host: undefined, port: 4000 });
 	});
 	it("refuses what it doesn't know", () => {
@@ -170,7 +170,16 @@ describe("preview server", () => {
 
 describe("arcmoon preview (the command)", () => {
 	let dir, child;
-	afterEach(async () => { child?.kill("SIGTERM"); child = null; await rm(dir, { recursive: true, force: true }); });
+	afterEach(async () => {
+		if (child) {
+			// wait until it has exited: on Windows a running process keeps its folder locked (EBUSY)
+			const closed = child.exitCode === null && child.signalCode === null ? new Promise((resolve) => child.once("close", resolve)) : null;
+			child.kill("SIGTERM");
+			await closed;
+			child = null;
+		}
+		await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+	});
 	const run = (args) => new Promise((resolve) => {
 		const c = spawn(process.execPath, [CLI, ...args], { cwd: dir });
 		let out = ""; c.stdout.on("data", (d) => out += d); c.stderr.on("data", (d) => out += d);
@@ -206,7 +215,9 @@ describe("arcmoon preview (the command)", () => {
 		expect(await (await fetch(`${p.url}/`)).text()).not.toContain("__arcmoon/reload");
 		child.kill("SIGTERM");
 		await new Promise((resolve) => child.once("close", resolve));
-		expect(child.exitCode).toBe(0);
+		// Windows has no SIGTERM to catch: it ends the process outright, with no exit code
+		if (process.platform === "win32") expect(child.exitCode === 0 || child.signalCode !== null).toBe(true);
+		else expect(child.exitCode).toBe(0);
 	});
 
 	it("says so when the folder is not there", async () => {
