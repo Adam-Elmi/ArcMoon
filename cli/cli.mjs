@@ -13,6 +13,7 @@ import { runAudit } from "./commands/audit.js";
 import { runTrust, runUntrust } from "./commands/trust.js";
 import { runRepl } from "./commands/repl.js";
 import { runDev } from "./commands/dev.js";
+import { runPreview } from "./commands/preview.js";
 import { runCheck } from "./commands/check.js";
 import { runSearch, runPackages } from "./commands/search.js";
 import { runCreate } from "./commands/create.js";
@@ -28,6 +29,7 @@ async function main() {
 	if (command === "show") return runShow(args[1]);
 	if (command === "build") return runBuild(args.slice(1));
 	if (command === "dev") return runDev(args.slice(1));
+	if (command === "preview") return runPreview(args.slice(1));
 	if (command === "--lex") return printLex(args[1]);
 	if (command === "--parse") return printParse(args[1]);
 	if (command === "check") return runCheck(args.slice(1));
