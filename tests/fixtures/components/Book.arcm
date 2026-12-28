@@ -1,0 +1,5 @@
+${ const { title, by, n } = ArcMoon.props(); }$
+[article = data-by: ${ by }$]
+  [h3]${ n }$. ${ title }$[end]
+  [p]by ${ by }$[end]
+[end]
