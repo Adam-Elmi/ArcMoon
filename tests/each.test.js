@@ -205,9 +205,9 @@ describe("live [for-each]: errors", () => {
 		await expect(compile(`runtime \${ ${SIGNAL} const l = signal([]); }\$\n[for-each = runtime \${ l() }\$, as: "todo"][p]\${ i }\$[end][end]`)).rejects.toThrow(/"i" only exists in the browser/);
 	});
 
-	it("components, nested live loops, [slot], arcm-ref, [script]", async () => {
+	it("a component with content, nested live loops, [slot], arcm-ref, [script]", async () => {
 		const head = `runtime \${ ${SIGNAL} const l = signal([]); }\$\n`;
-		await expect(compile(`[import = Tag: "./components/Tag.arcm" !]\n${head}[for-each = runtime \${ l() }\$, as: "x"][Tag !][end]`)).rejects.toThrow(/\[Tag\] inside a live \[for-each\]: components aren't supported there yet/);
+		await expect(compile(`[import = Tag: "./components/Tag.arcm" !]\n${head}[for-each = runtime \${ l() }\$, as: "x"][Tag]hi[end][end]`)).rejects.toThrow(/\[Tag\] has content inside a live \[for-each\]: a component with content isn't supported there yet/);
 		await expect(compile(`${head}[for-each = runtime \${ l() }\$, as: "x"][for-each = runtime \${ l() }\$, as: "y"][p]a[end][end][end]`)).rejects.toThrow(/a live \[for-each\] inside another live \[for-each\]/);
 		await expect(compile(`${head}[for-each = runtime \${ l() }\$, as: "x"][slot!][end]`)).rejects.toThrow(/\[slot\] inside a live \[for-each\]/);
 		await expect(compile(`${head}[for-each = runtime \${ l() }\$, as: "x"][p = arcm-ref: "row"]a[end][end]`)).rejects.toThrow(/arcm-ref on \[p\] inside a live \[for-each\] would be on every row/);
@@ -221,5 +221,134 @@ describe("live [for-each]: errors", () => {
 	it("a build-time [for-each] inside a live one still works", async () => {
 		const html = await compile(`runtime \${ ${SIGNAL} const l = signal(["a"]); }\$\n[for-each = runtime \${ l() }\$, as: "x"][p][for-each = \${ [1, 2] }\$, as: "n"]\${ n }\$[end][end][end]`);
 		expect(html.split("<script")[0]).toContain("<p>12</p>");
+	});
+});
+
+// ###################
+// Components in a live row: a live value is given as a prop and stays live inside the component
+// ###################
+const BOOKS =
+	`[import = Book: "./components/Book.arcm" !]\n` +
+	`runtime \${\n` +
+	`  ${SIGNAL}\n` +
+	`  const books = signal([{ id: 1, title: "Dune", by: "Herbert" }, { id: 2, title: "Emma", by: "Austen" }]);\n` +
+	`  window.books = books;\n` +
+	`}\$\n` +
+	`[for-each = runtime \${ books() }\$, as: "b", key: "id"]` +
+	`[Book = title: runtime \${ b.title }\$, by: runtime \${ b.by }\$, n: runtime \${ i + 1 }\$ !]` +
+	`[end]`;
+
+const cards = (doc) => [...doc.querySelectorAll("article")].map((a) => `${a.querySelector("h3").textContent}|${a.dataset.by}|${a.querySelector("p").textContent}`);
+
+describe("live [for-each]: components", () => {
+	it("writes the first rows into the HTML: text and attributes of the component", async () => {
+		const body = (await compile(BOOKS)).split("<script")[0];
+		expect(body).toMatch(/<!--arcm-row:1-->\s*<article data-arcm-in="e\d+" data-by="Herbert">/);
+		expect(body).toMatch(/<h3><!--arcm:t\d+-->1<!--\/arcm-->\. <!--arcm:t\d+-->Dune<!--\/arcm--><\/h3>/);
+		expect(body).toMatch(/<template[^>]*>\s*<article data-arcm-in="e\d+">/);
+	});
+
+	it("follows the list in the browser: add, change, remove", async () => {
+		const { doc, window } = open(await compile(BOOKS));
+		expect(cards(doc)).toEqual(["1. Dune|Herbert|by Herbert", "2. Emma|Austen|by Austen"]);
+		window.books([...window.books(), { id: 3, title: "Ulysses", by: "Joyce" }]);
+		expect(cards(doc)).toEqual(["1. Dune|Herbert|by Herbert", "2. Emma|Austen|by Austen", "3. Ulysses|Joyce|by Joyce"]);
+		window.books(window.books().map((b) => (b.id === 2 ? { ...b, title: "Persuasion" } : b)));
+		expect(cards(doc)[1]).toBe("2. Persuasion|Austen|by Austen");
+		window.books(window.books().filter((b) => b.id !== 1));
+		expect(cards(doc)).toEqual(["1. Persuasion|Austen|by Austen", "2. Ulysses|Joyce|by Joyce"]);
+	});
+
+	it("keeps the rows' elements when the list changes", async () => {
+		const { doc, window } = open(await compile(BOOKS));
+		const [a, b] = doc.querySelectorAll("article");
+		window.books([...window.books()].reverse());
+		const [x, y] = doc.querySelectorAll("article");
+		expect([x === b, y === a]).toEqual([true, true]);
+	});
+
+	it("a build-time prop and a live prop together", async () => {
+		const html = await compile(
+			`[import = Boxed: "./components/Boxed.arcm" !]\nruntime \${ ${SIGNAL} const l = signal(["a", "b"]); window.l = l; }\$\n` +
+				`[for-each = runtime \${ l() }\$, as: "x"][Boxed = label: runtime \${ x.toUpperCase() }\$, class: "extra" !][end]`
+		);
+		const { doc, window } = open(html);
+		expect([...doc.querySelectorAll(".box")].map((d) => d.textContent)).toEqual(["A", "B"]);
+		expect([...doc.querySelectorAll(".box")].every((d) => d.classList.contains("extra"))).toBe(true);
+		window.l(["c"]);
+		expect([...doc.querySelectorAll(".box")].map((d) => d.textContent)).toEqual(["C"]);
+	});
+
+	it("the component's scoped styles reach the rows", async () => {
+		const html = await compile(
+			`[import = Boxed: "./components/Boxed.arcm" !]\nruntime \${ ${SIGNAL} const l = signal(["a"]); window.l = l; }\$\n[for-each = runtime \${ l() }\$, as: "x"][Boxed = label: runtime \${ x }\$ !][end]`
+		);
+		expect(html).toMatch(/\.box\[data-a-\w+\]/);
+		const { doc, window } = open(html);
+		window.l(["a", "b"]);
+		const boxes = [...doc.querySelectorAll(".box")];
+		expect(boxes).toHaveLength(2);
+		expect(boxes.every((d) => [...d.attributes].some((a) => a.name.startsWith("data-a-")))).toBe(true);
+	});
+
+	it("a component that gives the value to another component", async () => {
+		const html = await compile(
+			`[import = BookRow: "./components/BookRow.arcm" !]\nruntime \${ ${SIGNAL} const l = signal([{ t: "Dune", b: "Herbert" }]); window.l = l; }\$\n` +
+				`[for-each = runtime \${ l() }\$, as: "x"][BookRow = title: runtime \${ x.t }\$, by: runtime \${ x.b }\$, n: runtime \${ i + 1 }\$ !][end]`
+		);
+		const { doc, window } = open(html);
+		expect(cards(doc)).toEqual(["1. Dune|Herbert|by Herbert"]);
+		window.l([{ t: "Emma", b: "Austen" }, { t: "Dune", b: "Herbert" }]);
+		expect(cards(doc)).toEqual(["1. Emma|Austen|by Austen", "2. Dune|Herbert|by Herbert"]);
+	});
+
+	it("events in the row still use the row's item", async () => {
+		const html = await compile(
+			`[import = Book: "./components/Book.arcm" !]\nruntime \${ ${SIGNAL} const l = signal([{ id: 1, t: "a" }, { id: 2, t: "b" }]); window.l = l; window.drop = (id) => l(l().filter((x) => x.id !== id)); }\$\n` +
+				`[for-each = runtime \${ l() }\$, as: "x", key: "id"][Book = title: runtime \${ x.t }\$, by: "me", n: runtime \${ i + 1 }\$ !][button = onclick: runtime \${ () => drop(x.id) }\$]x[end][end]`
+		);
+		const { doc } = open(html);
+		doc.querySelectorAll("button")[0].click();
+		expect([...doc.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["1. b"]);
+	});
+
+	it("a live value in a component outside a loop works too", async () => {
+		const { doc, window } = open(await compile(`[import = Book: "./components/Book.arcm" !]\nruntime \${ ${SIGNAL} const t = signal("Dune"); window.t = t; }\$\n[Book = title: runtime \${ t() }\$, by: "H", n: 1 !]`));
+		expect(doc.querySelector("h3").textContent).toBe("1. Dune");
+		window.t("Emma");
+		expect(doc.querySelector("h3").textContent).toBe("1. Emma");
+	});
+});
+
+describe("live [for-each]: what a component in a row can't do", () => {
+	const head = `runtime \${ ${SIGNAL} const l = signal([{ t: "a" }]); }\$\n`;
+	const row = (name, props = `title: runtime \${ x.t }\$`) => `[import = C: "./components/${name}.arcm" !]\n${head}[for-each = runtime \${ l() }\$, as: "x"][C${props ? ` = ${props}` : ""} !][end]`;
+
+	it("computing with a live value says what to do", async () => {
+		await expect(compile(row("Shout"))).rejects.toThrow(/"title" is a live value \(runtime \$\{ … \}\$\) given to this component: it can only be written into text or an attribute, not read or computed with/);
+		await expect(compile(row("Joined"))).rejects.toThrow(/"title" is a live value/);
+	});
+
+	it("points at the line in the component", async () => {
+		await expect(compile(row("Shout"))).rejects.toThrow(/Shout\.arcm:2/);
+	});
+
+	it("a component with its own runtime code", async () => {
+		await expect(compile(row("OwnCode"))).rejects.toThrow(/\[OwnCode\] has its own runtime code, so it can't be used inside a live \[for-each\]/);
+	});
+
+	it("a component with a live [for-each] of its own", async () => {
+		await expect(compile(row("OwnLoop", ""))).rejects.toThrow(/\[OwnLoop\] has a live \[for-each\], so it can't be used inside another live \[for-each\] yet/);
+	});
+
+	it("a component inside a component in a row is checked too", async () => {
+		await expect(
+			compile(`[import = W: "./components/Wraps.arcm" !]\n${head}[for-each = runtime \${ l() }\$, as: "x"][W = title: runtime \${ x.t }\$ !][end]`)
+		).rejects.toThrow(/\[OwnCode\] has its own runtime code/);
+	});
+
+	it("the same components work outside a live loop", async () => {
+		const html = await compile(`[import = C: "./components/OwnCode.arcm" !]\n[C = title: "x" !]`);
+		expect(html).toContain("<p>x</p>");
 	});
 });
