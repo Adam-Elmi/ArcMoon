@@ -1,0 +1,3 @@
+[import = Book: "./Book.arcm" !]
+${ const { title, by, n } = ArcMoon.props(); }$
+[div = class: "wrap"][Book = title: ${ title }$, by: ${ by }$, n: ${ n }$ !][end]
