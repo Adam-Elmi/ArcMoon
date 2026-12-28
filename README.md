@@ -14,107 +14,184 @@
 
 ## What is ArcMoon?
 
-ArcMoon is a template language for web pages. You write .arcm files, and ArcMoon compiles them to plain HTML. Pages ship zero JavaScript and zero CSS by default: you get plain HTML, and a page only includes JS or CSS if you actually write some.
+ArcMoon is a template language for web pages. You write `.arcm` files, and ArcMoon compiles them to plain HTML. A page ships no JavaScript and no CSS unless you write some.
 
-**The JavaScript in an ArcMoon runs in two places:**
+JavaScript runs in two places:
 
-1. **Build-time code**: written in `${ }$`, runs in Node.js once each time you build the site, and only its output is written into the HTML.
+- **`${ }$` runs once, when you build.** Only what you print ends up in the page, so keys and database queries stay in your build.
+- **`runtime ${ }$` runs in the visitor's browser.**
 
-```js
+```ini
+# Build time: runs once when you build. Only what you print ends up in the page.
 ${ const title = "Hello ArcMoon"; }$
-${ const secretKey = "sk-live-123"; }$
-[h1]${ title }$[end]
-```
 
-The HTML it builds:
-
-```html
-<h1>Hello ArcMoon</h1>
-```
-
-Only `title` was printed. `secretKey` was declared but never output, so it isn't in the page.
-
-2. **Browser code**: written in `runtime ${ }$`, runs on the visitor's device every time they open the page.
-
-```js
+# Browser: runs on the visitor's device.
 runtime ${
   import { signal } from "arcmoon/reactive";
   const count = signal(0);
 }$
+
+[h1]${ title }$[end]
 [button = onclick: runtime ${ () => count(count() + 1) }$]Clicked runtime ${ count() }$ times[end]
 ```
 
-Each visitor gets their own `count`, and the button updates it in their browser.
+`count` is a signal. Clicking the button changes it, and the text updates by itself.
 
-Because the code itself never leaves your build, secrets and database queries are safe in build-time code, as long as you don't output them into the page.
+## What you can do with it
 
-```js
-${
-  const secretKey = "sk-live-123";
-  const posts = [                  // imagine a database query here
-    { title: "Hello ArcMoon", draft: false },
-    { title: "Secret plan", draft: true }
-  ];
-  const published = posts.filter(p => !p.draft);
-}$
+- **Components** with props, slots and styles that stay inside the component.
 
-[ul]
-  [for-each = ${ published }$, as: "post"]
-    [li]${ post.title }$[end]
+  ```ini
+  # src/components/Card.arcm
+  ${ const { title } = ArcMoon.props(); }$
+
+  [div = class: "card"]
+    [h2]${ title }$[end]
+    [slot!]
   [end]
-[end]
-```
 
-The HTML it builds:
+  [style]
+    .card { border: 1px solid #ddd; padding: 1rem; }
+  [end]
+  ```
 
-```html
-<ul>
-  <li>Hello ArcMoon</li>
-</ul>
-```
-The key, the draft post and the filtering code stay in your build. The exception is anything you print. Adding `[p]${ secretKey }$[end]` would put the key in the page for everyone to read.
+  ```ini
+  # pages/card.arcm
+  [import = Card: "@/components/Card.arcm" !]
 
-### Requirements
+  [Card = title: "Hello"]Any text you put here goes where the slot is.[end:Card]
+  ```
 
-- [Node.js](https://nodejs.org) 22.12 or newer.
+- **Live values:** signals update text, attributes and lists in the browser.
 
-## Installation
+  ```ini
+  runtime ${
+    import { signal } from "arcmoon/reactive";
+    const todos = signal(["Learn ArcMoon"]);
+  }$
 
-Install the `arcm` command:
+  [ul]
+    [for-each = runtime ${ todos() }$, as: "todo"]
+      [li]runtime ${ todo }$[end]
+    [end:for-each]
+  [end]
+  [button = onclick: runtime ${ () => todos([...todos(), "Build something"]) }$]Add[end]
+  ```
+
+- **Less JavaScript for common UI work,** written on the element: `onkeydown.enter`, `onclick.outside`, `@bind`, `@hide`, `@copy`, `@drop`, `@print` and more.
+
+  ```ini
+  runtime ${
+    import { signal } from "arcmoon/reactive";
+    const name = signal("");
+  }$
+
+  [input = @bind: runtime ${ name }$, onkeydown.escape: runtime ${ () => name("") }$ !]
+  [p]Hello runtime ${ name() || "stranger" }$[end]
+  [button = @copy: "npm i arcmoon"]Copy[end]
+  ```
+
+  The input and `name` follow each other, Escape clears the box, and the button copies its text. You write no event code.
+
+- **Translation:** show your site in more than one language. You write the texts once for each language, mark the elements with `@translate`, and the visitor can switch. The page remembers the choice.
+
+  **1. Name your languages** in `arcmoon.config.js`:
+
+  ```js
+  export default {
+    i18n: { default: "en", languages: { en: "lang/en.json", zh: "lang/zh.json" } }
+  };
+  ```
+
+  **2. Write the texts**, one JSON file for each language, with the same keys:
+
+  ```json
+  { "title": "Books", "hello": "Welcome" }
+  ```
+
+  ```json
+  { "title": "书籍", "hello": "欢迎" }
+  ```
+
+  These are `lang/en.json` and `lang/zh.json`.
+
+  **3. Use the keys** in a page:
+
+  ```ini
+  runtime ${ import { setLang } from "arcmoon/i18n"; }$
+
+  [h1 = @translate: "title"][end]
+  [p = @translate: "hello"][end]
+  [button = onclick: runtime ${ () => setLang("en") }$]English[end]
+  [button = onclick: runtime ${ () => setLang("zh") }$]中文[end]
+  ```
+
+  The page is built in English, so the text is already in the HTML. A click on "中文" changes the heading and the paragraph, and the visitor gets Chinese next time too. `@translate` works on attributes as well: `placeholder.translate: "search"`.
+
+  A page with Chinese text needs `[meta = charset: "utf-8" !]` in its `[head]`, so browsers show it right. ArcMoon warns when it is missing.
+
+- **Sites from data:** one template, one page for each item. Rewrites and a 404 page are in the config too.
+
+  ```js
+  // arcmoon.config.js
+  const books = [
+    { id: "git-basics", title: "Git Basics" },
+    { id: "css-tips", title: "CSS Tips" }
+  ];
+
+  export default {
+    pages: [{
+      template: "templates/Book.arcm",
+      name: "book/:id",          // writes book/git-basics.html and book/css-tips.html
+      paths: () => books.map((b) => ({ id: b.id, props: { book: b } }))
+    }]
+  };
+  ```
+
+  ```ini
+  # templates/Book.arcm
+  ${ const { book } = ArcMoon.props(); }$
+
+  [h1]${ book.title }$[end]
+  ```
+
+  The data can come from anywhere your config can import: a file, a database query, an API.
+
+- **Tools:** `arcmoon dev` (reloads when you save, and can send some paths to your backend), `arcmoon preview`, and `arcmoon check` for broken links.
+
+  ```bash
+  arcmoon dev              # reloads when you save
+  arcmoon preview          # serves dist/ the way a host does
+  arcmoon check dist       # finds broken links
+  ```
+
+## Install
+
+You need [Node.js](https://nodejs.org) 22.12 or newer.
 
 ```bash
 npm install -g arcmoon
+arcm -v                    # prints the version
 ```
 
-Check that it works
+`arcm` is the short name for `arcmoon`. To keep ArcMoon inside one project instead, run `npm install arcmoon` there and use `npx arcm`.
+
+## Start a project
 
 ```bash
-arcm -v
+arcmoon create my-site     # asks a few questions; templates: starter and site
+cd my-site
+npm install
+npm run dev                # http://localhost:3000, reloads when you save
+npm run build              # writes the site to dist/
+npm run preview            # serves dist/ the way a host does, to check it before you deploy
 ```
 
-This prints the installed version. `arcm` is the short name for `arcmoon`, and they are the same command, so this works too:
+## Learn more
 
-```bash
-arcmoon -v
-```
-
-To keep ArcMoon inside one project instead, run `npm install arcmoon` there and use `npx arcm`.
-
-## A template language you enjoy building with
-
-```ini
-# count is a signal. Clicking the button changes it, and the text updates by itself.
-runtime ${
-  import { signal } from "arcmoon/reactive";
-  const count = signal(0);
-}$
-
-[button = onclick: runtime ${ () => count(count() + 1) }$]
-  Clicked runtime ${ count() }$ times
-[end:button]
-```
-
-Read the [docs](https://adam-elmi.github.io/ArcMoon-Site/docs/), or [try it in the playground](https://adam-elmi.github.io/ArcMoon-Site/playground.html) without installing anything.
+- [Documentation](https://adam-elmi.github.io/ArcMoon-Site/docs/)
+- [Playground](https://adam-elmi.github.io/ArcMoon-Site/playground.html): try ArcMoon without installing anything
+- [Changelog](CHANGELOG.md): what changed in each version
 
 ## License
 
