@@ -49,6 +49,14 @@ const RUNTIME_RE = /runtime[ \t]*\$\{/y;
 const NAME_STOP = "[]=,\"'#\\ \t\n\r!";
 const VALUE_STOP = "[]:=,\"'#\\ \t\n\r!";
 
+// The short way to write the arcm-* properties: [pre = @raw: true] is [pre = arcm-raw: true]. Only these names, so other
+// @ names (@click for a script library) stay ordinary properties. The token keeps the long name; its range covers what was typed.
+import { uiLong } from "./ui.js";
+
+// directives that can be written without a value (then they are true)
+const BARE = { "@autosize": "@autosize", "arcm-autosize": "@autosize", "@print": "@print", "arcm-print": "@print" };
+export const SHORT_DIRECTIVES = { "@ref": "arcm-ref", "@shared-ref": "arcm-shared-ref", "@raw": "arcm-raw" };
+
 export class LexerError extends Error {
 	constructor(message, source, line, character) {
 		super(`${source}:${line + 1}:${character + 1}  ${message}`);
@@ -301,8 +309,9 @@ export default function lexer(src, filename = "anonymous") {
 
 		const raw = src.slice(i, j + 1);
 		if (nextStructural(j + 1) === ":") {
-			add(T.KEY, value, raw);
-			rawKey = value === "arcm-raw";
+			const key = SHORT_DIRECTIVES[value] ?? uiLong(value) ?? value;
+			add(T.KEY, key, raw);
+			rawKey = key === "arcm-raw";
 		} else {
 			add(T.STRING, value, raw);
 			markRaw(value);
@@ -394,14 +403,22 @@ export default function lexer(src, filename = "anonymous") {
 		if (!word) fail(`unexpected character ${c}`);
 
 		if (nextStructural(i + word.length) === ":") {
-			add(T.KEY, word);
-			rawKey = word === "arcm-raw";
+			const key = SHORT_DIRECTIVES[word] ?? uiLong(word) ?? word;
+			add(T.KEY, key, word);
+			rawKey = key === "arcm-raw";
 		} else if (word === "true" || word === "false") {
 			add(T.BOOLEAN, word);
 			markRaw(word);
 		} else if (NUMBER_RE.test(word)) {
 			add(T.NUMBER, word);
 			markRaw(word);
+		} else if (BARE[word]) {
+			// [textarea = @autosize], [button = @print]: written without a value, like @raw
+			add(T.WORD, BARE[word], word);
+		} else if ((SHORT_DIRECTIVES[word] ?? word) === "arcm-raw") {
+			// [pre = @raw]: a directive that is true or false can be written without a value, and then it is true
+			add(T.WORD, "arcm-raw", word);
+			rawOn = true;
 		} else {
 			add(T.WORD, word);
 			markRaw(word);
