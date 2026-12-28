@@ -1,0 +1,5 @@
+${ const { label } = ArcMoon.props(); }$
+[div = class: "box"]${ label }$[end]
+[style]
+  .box { color: red; }
+[end]
