@@ -242,7 +242,8 @@ describe("dev server", () => {
 				expect((await colored()).html).toContain('<pre class="frame">');
 			});
 
-			const real = join(import.meta.dirname, "../tools/highlight");
+			// the real package lives in the ArcMoon-Tools repo, next to this one; the test is skipped when it is not there or not built
+			const real = join(import.meta.dirname, "../../ArcMoon-Tools/highlight");
 			it.skipIf(!existsSync(join(real, "dist/index.js")))("with the real arcmoon-highlight", async () => {
 				await mkdir(join(root, "node_modules"), { recursive: true });
 				await symlink(real, join(root, "node_modules/arcmoon-highlight"), "dir");
@@ -450,7 +451,7 @@ const lanUrls = networkUrls((() => {
 		await writeFile(join(root, "src/Header.arcm"), `[h1]Configured alias[end]`);
 		await writeFile(join(root, "pages/index.arcm"), `[import = Header: "@/Header.arcm" !][Header!]`);
 		const port = await freePort();
-		const child = spawn(process.execPath, [CLI, "dev", "pages", "--host", "127.0.0.1", `--port=${port}`], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+		const child = spawn(process.execPath, [CLI, "dev", "pages", "--host", "127.0.0.1", `--port=${port}`], { cwd: root, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1" } });
 		let output = "";
 		child.stdout.setEncoding("utf8").on("data", (data) => { output += data; });
 		child.stderr.setEncoding("utf8").on("data", (data) => { output += data; });
