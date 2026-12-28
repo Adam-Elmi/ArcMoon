@@ -16,6 +16,99 @@ export const effect = (fn) =>
 	});
 
 // ###################
+// mediaQuery("(max-width: 400px)") -> a signal that only reads: true or false, and it changes
+// when the window does. false where there is no window (at build time)
+// ###################
+export function mediaQuery(query) {
+	if (typeof query !== "string" || !query.trim()) throw new TypeError(`mediaQuery expected a media query like "(max-width: 400px)", got ${typeof query === "string" ? "an empty text" : typeof query}`);
+	const state = signal(false);
+	if (typeof matchMedia === "function") {
+		const list = matchMedia(query);
+		state(list.matches);
+		list.addEventListener("change", (e) => state(e.matches));
+	}
+	return (...args) => {
+		if (args.length) throw new TypeError("mediaQuery is read only: write narrow(), not narrow(value)");
+		return state();
+	};
+}
+
+// ###################
+// resource(url, options?) -> { data(), loading(), error(), reload() }
+// Data from the server, which may not be here yet. url is text, or a function that gives the
+// text (a signal it reads makes it fetch again); a false value (null, "") means don't fetch.
+// GET and JSON only. Only the newest request counts: an older one is cancelled and its answer
+// is ignored. A bad status is an error. Not run at build time
+// ###################
+export function resource(source, options = {}) {
+	if (typeof source !== "string" && typeof source !== "function") {
+		throw new TypeError(`resource expected a URL text or a function that gives one, got ${typeof source}`);
+	}
+	if (options === null || typeof options !== "object") throw new TypeError(`resource expected options like { headers: {...} }, got ${typeof options}`);
+	if (options.method !== undefined && String(options.method).toUpperCase() !== "GET") {
+		throw new TypeError(`resource only reads (GET), not ${options.method}; saving data is a click handler`);
+	}
+	const data = signal(null);
+	const loading = signal(false);
+	const error = signal(null);
+	const again = signal(0);
+	let controller = null;
+	let turn = 0;
+	let lastUrl;
+
+	effect(() => {
+		again();
+		const url = typeof source === "function" ? source() : source;
+		controller?.abort();
+		controller = null;
+		const mine = ++turn;
+		if (!url) {
+			lastUrl = url;
+			data(null);
+			loading(false);
+			error(null);
+			return;
+		}
+		// a new address: the old answer is for something else. reload(): keep it until the new one comes
+		if (url !== lastUrl) data(null);
+		lastUrl = url;
+		loading(true);
+		error(null);
+		const mineController = (controller = new AbortController());
+		fetch(url, { ...options, method: "GET", signal: mineController.signal })
+			.then(async (res) => {
+				if (!res.ok) throw new Error(res.statusText ? `${res.status} ${res.statusText}` : String(res.status));
+				const text = res.status === 204 ? "" : await res.text();
+				if (!text) return null;
+				try {
+					return JSON.parse(text);
+				} catch (err) {
+					throw new Error(`the answer is not JSON (${err.message})`);
+				}
+			})
+			.then(
+				(value) => {
+					if (mine !== turn) return;
+					data(value);
+					loading(false);
+				},
+				(err) => {
+					if (mine !== turn || err?.name === "AbortError") return;
+					error(err instanceof Error ? err : new Error(String(err)));
+					loading(false);
+				}
+			);
+	});
+
+	return Object.freeze({
+		data: () => data(),
+		loading: () => loading(),
+		error: () => error(),
+		reload: () => again(again() + 1)
+	});
+}
+
+// ###################
 // Live [for-each] (used by ArcMoon's generated code, not part of arcmoon/reactive's API).
 // One row per item, in list order, before the <template>. With a key, a row stays with its
 // item: rows are added, removed and moved, never redrawn. Rows written at build time
