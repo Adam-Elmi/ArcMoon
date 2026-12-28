@@ -172,7 +172,8 @@ describe("searchFiles", () => {
 	});
 });
 
-const tools = join(import.meta.dirname, "../tools");
+// the icon packages live in the ArcMoon-Tools repo, next to this one; the test is skipped when it is not there
+const tools = join(import.meta.dirname, "../../ArcMoon-Tools");
 describe.skipIf(!existsSync(join(tools, "arci-icons-tabler/icons")) || !existsSync(join(tools, "arci-icons-fontawesome-free/icons")))("the real icon packages", () => {
 	it("copy finds the icons in both, nested folders included, and each import resolves to a real file", async () => {
 		await mkdir(join(dir, "node_modules"), { recursive: true });
