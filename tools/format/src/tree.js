@@ -61,6 +61,12 @@ export function parse(source) {
 			return { type: t.type, tokens: [t] };
 		}
 		if (t && (t.type === "logicOpen" || t.type === "runtime")) return { type: "logic", tokens: readLogic() };
+		// [pre = @raw], [textarea = @autosize]: the directive without a value (true), kept as written
+		if (t && t.type === "word" && !key && ["@raw", "arcm-raw", "@autosize", "arcm-autosize", "@print", "arcm-print"].includes(t.raw)) {
+			i++;
+			return { type: "word", tokens: [t] };
+		}
+		if (t && t.type === "word" && !key && ["@ref", "@shared-ref", "arcm-ref", "arcm-shared-ref"].includes(t.raw)) fail(`${t.raw} needs a value, like ${t.raw}: "name"`);
 		if (t && t.type === "word") fail(`unquoted value ${t.raw}; write "${t.raw}"`);
 		return fail(key ? `missing value for prop ${key.raw}` : "expected a value");
 	};
