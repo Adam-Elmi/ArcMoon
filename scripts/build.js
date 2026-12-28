@@ -15,8 +15,10 @@ const entries = [
 	{ in: "node/compiler.js", out: "dist/node.js", platform: "node" },
 	{ in: "node/eval-worker.js", out: "dist/eval-worker.js", platform: "node" },
 	{ in: "core/index.js", out: "dist/core.js", platform: "neutral" },
+	{ in: "core/routes.js", out: "dist/routes.js", platform: "neutral" },
 	{ in: "runtime/reactive.js", out: "dist/reactive.js", platform: "browser" },
 	{ in: "runtime/utils.js", out: "dist/utils.js", platform: "browser" },
+	{ in: "runtime/i18n.js", out: "dist/i18n.js", platform: "browser" },
 	{ in: "browser/worker.js", out: "dist/worker.js", platform: "browser", standalone: true },
 	{ in: "browser/index.js", out: "dist/browser.js", platform: "browser", standalone: true, define: { __ARCM_DIST__: "true" } },
 	// ###################
@@ -24,10 +26,11 @@ const entries = [
 	// ###################
 	{ in: "runtime/client.js", out: "dist/runtime/client.js", platform: "browser", standalone: true },
 	{ in: "runtime/reactive.js", out: "dist/runtime/reactive.js", platform: "browser", standalone: true },
-	{ in: "runtime/utils.js", out: "dist/runtime/utils.js", platform: "browser", standalone: true }
+	{ in: "runtime/utils.js", out: "dist/runtime/utils.js", platform: "browser", standalone: true },
+	{ in: "runtime/ui.js", out: "dist/runtime/ui.js", platform: "browser", standalone: true }
 ];
 
-for (const file of ["node.js", "eval-worker.js", "core.js", "reactive.js", "utils.js", "worker.js", "browser.js", "runtime/client.js", "runtime/reactive.js", "runtime/utils.js"]) {
+for (const file of ["node.js", "eval-worker.js", "core.js", "routes.js", "reactive.js", "utils.js", "i18n.js", "worker.js", "browser.js", "runtime/client.js", "runtime/reactive.js", "runtime/utils.js", "runtime/ui.js"]) {
 	await rm(`${root}dist/${file}`, { force: true });
 }
 
