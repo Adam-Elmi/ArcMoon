@@ -6,8 +6,9 @@
 
 import { print } from "./tree.js";
 import { BLOCK, INLINE, PROTECTED } from "./tags.js";
+import { isValuelessRaw } from "./layout.js";
 
-const isRaw = (el) => el.header.props.some((p) => p.key && p.key.raw.replace(/^["']|["']$/g, "") === "arcm-raw");
+const isRaw = (el) => el.header.props.some((p) => isValuelessRaw(p) || (p.key && ["arcm-raw", "@raw"].includes(p.key.raw.replace(/^["']|["']$/g, ""))));
 
 // can a line of text flow into / out of this node?
 const flows = (node, block) => {
