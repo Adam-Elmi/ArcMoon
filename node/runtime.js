@@ -18,6 +18,8 @@ const RUNTIME_DIR = resolve(HERE, "../runtime");
 const CLIENT = resolve(RUNTIME_DIR, "client.js");
 const REACTIVE = resolve(RUNTIME_DIR, "reactive.js");
 const UTILS = resolve(RUNTIME_DIR, "utils.js");
+const UI = resolve(RUNTIME_DIR, "ui.js");
+const I18N = resolve(RUNTIME_DIR, "i18n.js");
 const BUILTINS = new Set(builtinModules);
 
 // ###################
@@ -37,6 +39,39 @@ const urlFor = (spec, pkg, packages) => {
 	return url;
 };
 
+const labelOf = (id, cwd) => (isAbsolute(id) ? relative(cwd, id).split(sep).join("/") : id);
+
+// ###################
+// The script of one page, written out as text now (its files, and its entry with markers where the file names go).
+// The object that prepareRuntime gives holds the whole page (tree, parsed code, every use); many pages wait for the bundle
+// at the same time, so this smaller object is what keeps the memory of a big site flat.
+// ###################
+const FILE_MARK = /arcm-file:@@(\d+)@@/g;
+// at the top of the file, not inside settleCode: a function made there would keep that call (and the whole prepared page) alive
+const importPositionOf = (file, spec) => file.parsed?.importAt.get(spec) ?? null;
+export const settleCode = (prepared, { dev = false, cwd = process.cwd(), version = "0.0.0" } = {}) => {
+	if (!prepared.hasCode) return prepared;
+	const files = prepared.files.map((f) => ({ id: f.id, parsed: { importAt: f.parsed?.importAt ?? new Map() } }));
+	const codes = prepared.files.map((f) => prepared.sourceOf(f, { map: dev, name: labelOf(f.id, cwd) }));
+	const entryText = prepared.entry({
+		client: CLIENT,
+		fileSpecs: files.map((_, i) => `arcm-file:@@${i}@@`),
+		scriptSpecs: prepared.scripts.map((s) => scriptPath(s, cwd)),
+		version,
+		placeholder: false,
+		label: (id) => labelOf(id, cwd)
+	});
+	return {
+		hasCode: true,
+		files,
+		scripts: prepared.scripts,
+		warnings: prepared.warnings,
+		importPosition: importPositionOf,
+		codes,
+		entryText
+	};
+};
+
 // ###################
 // One esbuild plugin for any number of pages; pages is keyed by page index
 // ###################
@@ -49,8 +84,8 @@ const pluginFor = (pages, { allowed, packages = {}, version, cwd, dev, files = [
 	const fileMap = new Map();
 	for (const page of Object.values(pages)) {
 		const { prepared } = page;
-		page.fileSpecs = prepared.files.map((f) => {
-			const code = prepared.sourceOf(f, { map: dev, name: isAbsolute(f.id) ? relative(cwd, f.id).split(sep).join("/") : f.id });
+		page.fileSpecs = prepared.files.map((f, i) => {
+			const code = prepared.codes?.[i] ?? prepared.sourceOf(f, { map: dev, name: labelOf(f.id, cwd) });
 			const key = `${f.id}\0${code}`;
 			let index = fileMap.get(key);
 			if (index === undefined) {
@@ -69,14 +104,16 @@ const pluginFor = (pages, { allowed, packages = {}, version, cwd, dev, files = [
 			b.onLoad({ filter: /^arcm-entry:/, namespace: "arcm" }, (a) => {
 				const page = pages[Number(a.path.slice("arcm-entry:".length))];
 				const { prepared } = page;
-				const contents = prepared.entry({
-					client: CLIENT,
-					fileSpecs: page.fileSpecs,
-					scriptSpecs: prepared.scripts.map((s) => scriptPath(s, cwd)),
-					version,
-					placeholder,
-					label: (id) => (isAbsolute(id) ? relative(cwd, id).split(sep).join("/") : id)
-				});
+				const contents = prepared.entryText
+					? prepared.entryText.replace(FILE_MARK, (_, i) => page.fileSpecs[Number(i)])
+					: prepared.entry({
+						client: CLIENT,
+						fileSpecs: page.fileSpecs,
+						scriptSpecs: prepared.scripts.map((s) => scriptPath(s, cwd)),
+						version,
+						placeholder,
+						label: (id) => labelOf(id, cwd)
+					});
 				return { contents, loader: "js", resolveDir: cwd };
 			});
 			b.onLoad({ filter: /^arcm-file:/, namespace: "arcm" }, (a) => {
@@ -86,6 +123,9 @@ const pluginFor = (pages, { allowed, packages = {}, version, cwd, dev, files = [
 			});
 			b.onResolve({ filter: /^arcmoon\/reactive$/ }, () => ({ path: REACTIVE }));
 			b.onResolve({ filter: /^arcmoon\/utils$/ }, () => ({ path: UTILS }));
+			// arcmoon/ui is only for the code ArcMoon writes (event modifiers, class.name, @bind, @copy)
+			b.onResolve({ filter: /^arcmoon\/ui$/ }, () => ({ path: UI }));
+			b.onResolve({ filter: /^arcmoon\/i18n$/ }, () => ({ path: I18N }));
 			// ###################
 			// A URL import (1.1) stays an import in the page's script: the visitor's browser loads it
 			// ###################
