@@ -1,0 +1,2 @@
+${ const { title } = ArcMoon.props(); }$
+[p]${ title.toUpperCase() }$[end]
