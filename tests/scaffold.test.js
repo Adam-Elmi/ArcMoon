@@ -88,7 +88,7 @@ describe("planProject", () => {
 		const p = JSON.parse(get(await planProject({ name: "demo" }), "package.json"));
 		expect(p).toEqual({
 			name: "demo", version: "0.1.0", private: true, type: "module",
-			scripts: { dev: "arcmoon dev pages", build: "arcmoon build pages", check: "arcmoon build pages && arcmoon check dist --source pages" },
+			scripts: { dev: "arcmoon dev pages", build: "arcmoon build pages", preview: "arcmoon preview", check: "arcmoon build pages && arcmoon check dist --source pages" },
 			devDependencies: { arcmoon: `^${pkg.version}` }
 		});
 	});
@@ -213,6 +213,29 @@ describe.each(Object.keys(TEMPLATES))("the %s template, created and built", (tem
 		expect(html).toContain("Demo Site");
 		expect(html).toContain('lang="en"');
 	}, 60000);
+
+	it("the name of the site is written in one place, and renaming it there changes every page", async () => {
+		const plan = await planProject({ template, name: "demo-site" });
+		// the layout (site) or the page (starter) holds it; no other .arcm file has the name in it
+		const holder = template === "site" ? "src/layouts/Layout.arcm" : "pages/index.arcm";
+		expect(get(plan, holder)).toContain('siteName = "Demo Site"');
+		for (const f of plan.files.filter((f) => f.path.endsWith(".arcm") && f.path !== holder)) expect(f.contents, f.path).not.toContain("Demo Site");
+		expect(get(plan, holder).match(/Demo Site/g)).toHaveLength(1);
+		const project = await create();
+		const html = (file) => readFile(join(project, "dist", file), "utf8");
+		expect((await run(project, "build", "pages")).code).toBe(0);
+		expect(await html("index.html")).toContain("Demo Site");
+		// renaming the site is one edit
+		const file = join(project, holder);
+		await writeFile(file, (await readFile(file, "utf8")).replace('"Demo Site"', '"Renamed Shop"'));
+		const after = await run(project, "build", "pages");
+		expect(after.code, after.stderr).toBe(0);
+		for (const page of (await readdir(join(project, "dist"))).filter((f) => f.endsWith(".html"))) {
+			const text = await html(page);
+			expect(text, page).toContain("Renamed Shop");
+			expect(text, page).not.toContain("Demo Site");
+		}
+	}, 90000);
 
 	it("the check script from package.json works as written", async () => {
 		const project = await create();
