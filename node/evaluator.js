@@ -37,6 +37,9 @@ const hook = () => {
 // ###################
 // Run in this thread (the worker calls this)
 // ###################
+// modules already compiled in this thread, by the module object of the graph: pages of one template reuse them
+const generated = new WeakMap();
+
 export function evaluateInThread(graph, options = {}) {
 	const cwd = options.cwd ?? process.cwd();
 
@@ -65,7 +68,7 @@ export function evaluateInThread(graph, options = {}) {
 		}
 	};
 
-	return evaluateCore(graph, { ...options, importModule });
+	return evaluateCore(graph, { ...options, importModule, generated });
 }
 
 // ###################
@@ -83,6 +86,8 @@ const revive = (e) => {
 export class BuildWorker {
 	#worker = null;
 	#next = 0;
+	// the graphs (by key) this thread already holds: pages of one template send theirs once, not once for each page
+	#known = new Set();
 
 	#start() {
 		if (this.#worker) return this.#worker;
@@ -101,11 +106,12 @@ export class BuildWorker {
 		worker.on("exit", drop);
 		worker.unref();
 		this.#worker = worker;
+		this.#known = new Set();
 		return worker;
 	}
 
 	run(graph, options = {}) {
-		const { timeout = 5000, props = {}, removeComments = true, version, cwd, fetchCache, onFetchWarning, onFetchStats } = options;
+		const { timeout = 5000, props = {}, removeComments = true, version, cwd, fetchCache, onFetchWarning, onFetchStats, graphKey, i18n } = options;
 		const worker = this.#start();
 		const id = this.#next++;
 		let running = graph.entry;
@@ -124,6 +130,11 @@ export class BuildWorker {
 				if (m.running) {
 					running = m.running;
 					return;
+				}
+				if (m.needGraph) {
+					// the thread let go of this graph: send it again
+					this.#known.delete(graphKey);
+					return send(true);
 				}
 				if (m.fetchWarning !== undefined) return onFetchWarning?.(m.fetchWarning);
 				if (m.fetchStats) return onFetchStats?.(m.fetchStats);
@@ -155,12 +166,16 @@ export class BuildWorker {
 				}, timeout);
 			}
 
-			try {
-				worker.postMessage({ id, graph, options: { props, removeComments, version, cwd, fetchCache } });
-			} catch (err) {
-				done();
-				reject(new EvaluatorError(`page props must be plain data (text, numbers, arrays, objects, Date, Map, Set): ${err.message}`, graph.entry));
-			}
+			const send = (withGraph) => {
+				try {
+					worker.postMessage({ id, graphKey, graph: withGraph ? graph : undefined, options: { props, removeComments, version, cwd, fetchCache, i18n } });
+					if (graphKey && withGraph) this.#known.add(graphKey);
+				} catch (err) {
+					done();
+					reject(new EvaluatorError(`page props must be plain data (text, numbers, arrays, objects, Date, Map, Set): ${err.message}`, graph.entry));
+				}
+			};
+			send(!graphKey || !this.#known.has(graphKey));
 		});
 	}
 
