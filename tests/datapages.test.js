@@ -204,12 +204,17 @@ describe("dev server with pages made from data", () => {
 	it("paths() runs once, and again after a change", async () => {
 		let runs = 0;
 		await start(config(() => { runs++; return [{ id: "a", props: { book: { title: "A" } } }]; }));
-		await fetch(`${base}/book/a`); await fetch(`${base}/book/a`); await fetch(`${base}/book/x`);
-		expect(runs).toBe(1);
+		// macOS (FSEvents) can report the files made just before the watch started as changes, and that runs paths() again:
+		// wait for those, then count from here
+		await new Promise((r) => setTimeout(r, 1500));
+		await fetch(`${base}/book/a`);
+		const first = runs;
+		await fetch(`${base}/book/a`); await fetch(`${base}/book/x`);
+		expect(runs).toBe(first);
 		await dev.invalidate();
 		await fetch(`${base}/book/a`);
-		expect(runs).toBe(2);
-	});
+		expect(runs).toBe(first + 1);
+	}, 20000);
 	it("an error in paths() is shown in the page", async () => {
 		await start(config(() => { throw new Error("database is down"); }));
 		const r = await fetch(`${base}/book/a`);
