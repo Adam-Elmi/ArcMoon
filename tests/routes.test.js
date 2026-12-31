@@ -209,11 +209,13 @@ describe("dev server: data that the config imports", () => {
 		await writeFile(join(root, "index.arcm"), "[h1]Home[end]\n");
 		await writeFile(join(root, "t.arcm"), "[h1]T[end]\n");
 		await writeFile(join(root, "books.json"), "[]");
+		// macOS (FSEvents) can still report files made just before the watch starts: the .json above would look like a change
+		await new Promise((r) => setTimeout(r, 1500));
 		const logs = [];
 		vi.spyOn(console, "log").mockImplementation((...a) => { logs.push(a.join(" ")); });
 		dev = createDevServer({ root, port: 0, host: "127.0.0.1", config: { pages: [{ template: "t.arcm", name: "t/:id", paths: () => [{ id: "a", props: {} }] }] } });
 		await dev.listen();
-		await new Promise((r) => setTimeout(r, 300));
+		await new Promise((r) => setTimeout(r, 1000));
 		const seen = (re) => logs.some((l) => re.test(l));
 		await writeFile(join(root, "index.arcm"), "[h1]Home 2[end]\n");
 		for (let i = 0; i < 60 && !seen(/changed:/); i++) await new Promise((r) => setTimeout(r, 50));
@@ -222,5 +224,5 @@ describe("dev server: data that the config imports", () => {
 		await writeFile(join(root, "books.json"), '[{"id":1}]');
 		for (let i = 0; i < 60 && !seen(/restart dev to read it again/); i++) await new Promise((r) => setTimeout(r, 50));
 		expect(seen(/restart dev to read it again/)).toBe(true);
-	});
+	}, 20000);
 });
